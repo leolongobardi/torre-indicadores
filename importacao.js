@@ -83,7 +83,7 @@ const Fonte=(()=>{
    for(const line of sheet.matchAll(rowPattern)){
     const cells=parseCells(line[1],strings);
     if(!found){if(kind==='loading'){
-     const names=cells.map(key);layout=['inicio fila','fila min','carga min','amarracao min','tempo campo min','grua realizada','inicio viagem','id klaze'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
+     const names=cells.map(key);layout=['inicio fila','fila min','carga min','amarracao min','tempo campo min','grua realizada','inicio viagem','id klaze'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);layout.push(names.indexOf('grua programada'));
     }else if(kind==='fence'){
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
     }else if(kind==='trucks'){
@@ -100,10 +100,10 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='loading'){
-     const [entry,q,c,a,field,crane,tripStart,id]=layout.map(i=>cells[i]);
+     const [entry,q,c,a,field,crane,tripStart,id,planned]=layout.map(i=>cells[i]);
      const arrival=date(entry,mac),stamp=arrival||date(tripStart,mac);
      const times=[q,c,a,field].map(v=>typeof v==='number'&&Number.isFinite(v)?v:null);
-     if(stamp&&(arrival||times.some(t=>t!==null)))rows.push([day(stamp),val(id)||file.name+'#'+line.index,arrival,...times,val(crane)]);
+     if(stamp&&(arrival||times.some(t=>t!==null)))rows.push([day(stamp),val(id)||file.name+'#'+line.index,arrival,...times,val(crane)||(val(planned)?'Programada · '+val(planned):null)]);
      else skipped++;
      continue;
     }

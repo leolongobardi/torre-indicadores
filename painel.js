@@ -734,12 +734,12 @@ function loadingAnalysis(){
  const byTrip=new Map();
  for(const source of sources)for(const row of source.rows)byTrip.set(row[1],row);
  const all=[...byTrip.values()];
- const cranes=[...new Set(all.map(r=>r[7]||'Sem grua realizada'))].sort();
- const rows=all.filter(r=>!state.loadCrane||(r[7]||'Sem grua realizada')===state.loadCrane);
+ const cranes=[...new Set(all.map(r=>r[7]||'Sem grua informada'))].sort();
+ const rows=all.filter(r=>!state.loadCrane||(r[7]||'Sem grua informada')===state.loadCrane);
  const header=heading('Carregamento','Análises · Tempo de campo realizado','');
  const manager='<details class="panel"><summary>Gerenciar planilhas de carregamento</summary>'+Gerencia.html('loading')+'</details>';
  if(!all.length)return header+manager;
- const filters='<div class="filters">'+select('loadCrane','Grua realizada',state.loadCrane,[['','Todas'],...cranes.map(c=>[c,c])])+'</div>';
+ const filters='<div class="filters">'+select('loadCrane','Grua',state.loadCrane,[['','Todas'],...cranes.map(c=>[c,c])])+'</div>';
  const stats=loadStats(rows),names=['Fila','Carga','Amarração'];
  const cards=kpis([['Tempo de campo',precise(stats.total)+' min'],...names.map((n,i)=>[n,precise(stats.stages[i])+' min',f(series(rows,i+3).length,0)+' apontamentos'])]);
  const dispersion=panel('Variação do tempo de campo','Distribuição da soma individual W + Z + AC nas viagens com as três etapas preenchidas.',kpis([['Viagens completas',f(stats.full.length,0)],['Desvio padrão populacional',precise(stats.sd)+' min'],['Mediana',precise(percentile(stats.full,.5))+' min'],['P90',precise(percentile(stats.full,.9))+' min']]));
@@ -760,10 +760,10 @@ function loadingAnalysis(){
   const slots=Array(24).fill(0);for(const r of list)slots[+r[2].slice(11,13)]++;
   const peak=Math.max(1,...slots);return [label,...slots.map(n=>'<span style="display:block;background:hsl(151 45% '+(97-43*n/peak)+'%)">'+f(n,0)+'</span>')];
  })));
- const ranks=[...group(rows,r=>r[7]||'Sem grua realizada')].map(([name,list])=>({name,list,stats:loadStats(list)})).sort((a,b)=>(b.stats.total??-Infinity)-(a.stats.total??-Infinity));
+ const ranks=[...group(rows,r=>r[7]||'Sem grua informada')].map(([name,list])=>({name,list,stats:loadStats(list)})).sort((a,b)=>(b.stats.total??-Infinity)-(a.stats.total??-Infinity));
  return header+filters+cards+note('Campo = média de W + média de Z + média de AC. Cada média usa os valores numéricos da sua coluna, incluindo zeros. As análises de chegada usam os '+f(arrived.length,0)+' registros com início de fila.')+dispersion+sim+dailyChart+heat+
  panel('Tempo por dia da semana','Médias por etapa e dispersão entre viagens.',table(['Dia',...cols],days.map(([label,list])=>details(label,list))))+
- panel('Gruas por tempo médio de campo','Ordenadas do maior tempo médio para o menor. Compare o volume e a etapa que concentra o tempo.',table(['Grua realizada',...cols],ranks.map(r=>details(r.name,r.list))))+manager;
+ panel('Gruas por tempo médio de campo','Quando a grua realizada está vazia, a máquina aparece como Programada. O ranking usa o tempo médio e informa o volume de cada grupo.',table(['Grua',...cols],ranks.map(r=>details(r.name,r.list))))+manager;
 }
 
 function render(focusSearch=false,caret=null){
