@@ -13,7 +13,7 @@ const seeds=fs.existsSync(path.join(root,'seed/bases.json'))?read():[];
 const sources=seeds.map(({content,...s})=>({...s,rows:JSON.parse(gunzipSync(Buffer.from(content,'base64')))}));
 const context=(source)=>({
  window:{torreData:Fonte.consolidate(source),addEventListener(){},scrollTo(){}},
- document:{getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
+ document:{querySelectorAll(){return [];},getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
  location:{hash:'#postos'}, requestAnimationFrame(){},Intl,AbortController,assert,
  Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
 });
@@ -110,4 +110,18 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   assert.equal((await mutate('PUT',source.id,{revision:revision+1,source:{...source,name:'Outro nome.xlsx'},content})).status,409);
  }
  sqlite.close();
+});
+
+test('Descarga distingue excesso positivo do saldo e usa dias sem chegadas',()=>{
+ const c=vm.createContext(context([]));
+ const trip=(date,t)=>[date,'id'+t,'modal','meso','bloco','grua','','',0,8,null,null,null,t,null,null,null,null,null,null,null,null,'A',date+'T07:00:00'];
+ c.window.torreData.cycle.trips=[trip('2026-11-01',30),trip('2026-11-01',120),trip('2026-11-03',60)];
+ c.location.hash='#ciclo/descarga';
+ vm.runInContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ const html=c.document.main.innerHTML;
+ assert.match(html,/A · 0,5 h em 3 registros/);
+ assert.match(html,/Horas perdidas<\/span><strong>1,0 h/);
+ assert.match(html,/01\/11 · 2 registros às 07h/);
+ assert.match(html,/Chegadas por hora e destino/);
+ assert.doesNotMatch(html,/Desempenho por modal/);
 });

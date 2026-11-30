@@ -115,3 +115,16 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .rail-minimized .rail{padding-inline:6px}
 .rail-minimized .rail>:not(.rail-toggle){display:none}
 @media(max-width:680px){.layout.rail-minimized{display:grid}.rail-minimized .rail{min-height:100vh}}
+.cycle-periods.paired{grid-template-columns:repeat(2,minmax(0,1fr))}
+.paired>.panel:has(svg){display:flex;flex-direction:column}
+.paired>.panel>.plot-scroll{margin-top:auto}
+.cycle-links summary{cursor:pointer;color:inherit;padding:.45rem}
+.cycle-links details{margin-left:.6rem}
+.cycle-links a[data-current]{background:#285b49;color:white}
+.signed-bar{height:10px;position:relative;background:linear-gradient(to right,transparent 49.8%,#888 50%,transparent 50.2%);margin:3px 0 10px}
+.signed-bar i{position:absolute;height:100%}
+@media(max-width:800px){.cycle-periods.paired{grid-template-columns:1fr}}
+.rail{overflow-y:auto}
+.rail .cycle-links details summary{padding:.45rem .2rem}
+.rail .cycle-links a{padding:.4rem .65rem}
+@media print{.cycle-periods.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.paired svg{min-width:0!important}}
