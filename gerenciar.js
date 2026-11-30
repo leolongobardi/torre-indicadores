@@ -5,7 +5,7 @@ const Gerencia=(()=>{
  const fmt=new Intl.NumberFormat('pt-BR');
  const day=x=>x.split('-').reverse().join('/');
  const date=x=>new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(x));
- const scope=kind=>kind==='fuel'?'Postos':kind==='fence'?'Tempos de Cerca':'Ciclo';
+ const scope=kind=>kind==='fuel'?'Postos':kind==='loading'?'Carregamento':kind==='fence'?'Tempos de Cerca':'Ciclo';
  function coverage(s){
   const days=new Set();
   for(const row of s.rows){

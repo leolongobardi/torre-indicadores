@@ -134,3 +134,12 @@ test('Cercas respeitam prefixo, limites da etapa 4, lacunas e simultaneidade',()
  assert.equal(result.matched,1);assert.equal(result.minutes,30);
  assert.deepEqual([...result.totals],[['A',10],['A + B',5],['B',15]]);
 });
+
+test('Análises de carregamento conserva zeros, ignora ausências por etapa e simula o corte por AE',()=>{
+ const c=context([]);c.location.hash='#analises/carregamento';
+ const row=(id,q,load,tie,total)=>['2026-10-01',id,'2026-10-01T12:00:00',q,load,tie,total,'G1'];
+ c.Repositorio={sources:[{kind:'loading',rows:[row('A',0,20,10,30),row('B',100,null,30,130)]}]};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.match(c.document.main.innerHTML,/Tempo de campo<\/span><strong>90,00 min/);
+ assert.match(c.document.main.innerHTML,/Média após expurgo<\/span><strong>30,00 min/);
+});

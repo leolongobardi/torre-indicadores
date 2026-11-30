@@ -82,7 +82,9 @@ const Fonte=(()=>{
    const rows=[];
    for(const line of sheet.matchAll(rowPattern)){
     const cells=parseCells(line[1],strings);
-    if(!found){if(kind==='fence'){
+    if(!found){if(kind==='loading'){
+     const names=cells.map(key);layout=['inicio fila','fila min','carga min','amarracao min','tempo campo min','grua realizada','inicio viagem','id klaze'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
+    }else if(kind==='fence'){
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
     }else if(kind==='trucks'){
      const names=cells.map(key);layout=['id da frota','operador'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
@@ -95,6 +97,14 @@ const Fonte=(()=>{
     if(kind==='trucks'){
      const [prefix,operator]=layout.map(i=>val(cells[i]));
      if(prefix && (operator||prefix.toUpperCase().startsWith('TLD')))rows.push([prefix,prefix.toUpperCase().startsWith('TLD')?'TLD':operator]);
+     continue;
+    }
+    if(kind==='loading'){
+     const [entry,q,c,a,field,crane,tripStart,id]=layout.map(i=>cells[i]);
+     const arrival=date(entry,mac),stamp=arrival||date(tripStart,mac);
+     const times=[q,c,a,field].map(v=>typeof v==='number'&&Number.isFinite(v)?v:null);
+     if(stamp&&(arrival||times.some(t=>t!==null)))rows.push([day(stamp),val(id)||file.name+'#'+line.index,arrival,...times,val(crane)]);
+     else skipped++;
      continue;
     }
     if(kind==='fence'){
@@ -113,6 +123,7 @@ const Fonte=(()=>{
     return make(kind,file.name,rows,skipped);
    }
   }
+  if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
   if(kind==='trucks')throw Error('Cabeçalhos esperados: Id da Frota e Operador.');
   throw new Error(kind==='fuel'?'Não encontrei os cabeçalhos da base de postos (Entrada Cerca, Entrada IONICS, Saída IONICS e Tempo Cerca).':

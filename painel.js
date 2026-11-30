@@ -50,7 +50,7 @@ let charts=[],lastCaseRows=[];
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
 const opt={signal:controller.signal};
-const nav=()=>location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
+const nav=()=>location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
 const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${current===k}">${l}</button>`).join('')}</div>`;
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
@@ -719,10 +719,57 @@ function cycle(){
   `<p>Foram lidas ${f(audit.rows,0)} linhas. ${f(audit.noId,0)} sem ID de viagem válido em B foram excluídas. As viagens foram consolidadas por ID e atribuídas à data da etapa 1 quando disponível.</p><p>As etapas vêm da coluna J. O tempo soma os minutos de N por etapa. O total exige as etapas 1 a 4 com tempos válidos; ${f(audit.invalidMinutes,0)} linhas com tempos negativos ou inválidos foram desconsideradas nas métricas da etapa afetada. A distância soma os valores por linha de I.</p><p>Para a grua, prevalece o registro do status Carregamento quando disponível; na ausência dele, usa-se a informação da etapa 2. Divergências no status preferencial aparecem como Múltiplas gruas. A etapa 4 reúne a descarga e os demais registros de destino listados em K.</p>`);
 }
 
+state.loadCut='120';
+state.loadCrane='';
+const precise=v=>Number.isFinite(v)?v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
+function loadStats(rows){
+ const stages=[3,4,5].map(i=>mean(series(rows,i)));
+ const full=rows.filter(r=>r.slice(3,6).every(Number.isFinite)).map(r=>r[3]+r[4]+r[5]);
+ const avg=mean(full);
+ return {stages,total:stages.every(Number.isFinite)?stages.reduce((a,b)=>a+b):null,full,
+  sd:avg===null?null:Math.sqrt(full.reduce((s,v)=>s+(v-avg)**2,0)/full.length)};
+}
+function loadingAnalysis(){
+ const sources=Repositorio.sources.filter(s=>s.kind==='loading');
+ const byTrip=new Map();
+ for(const source of sources)for(const row of source.rows)byTrip.set(row[1],row);
+ const all=[...byTrip.values()];
+ const cranes=[...new Set(all.map(r=>r[7]||'Sem grua realizada'))].sort();
+ const rows=all.filter(r=>!state.loadCrane||(r[7]||'Sem grua realizada')===state.loadCrane);
+ const header=heading('Carregamento','Análises · Tempo de campo realizado','');
+ const manager='<details class="panel"><summary>Gerenciar planilhas de carregamento</summary>'+Gerencia.html('loading')+'</details>';
+ if(!all.length)return header+manager;
+ const filters='<div class="filters">'+select('loadCrane','Grua realizada',state.loadCrane,[['','Todas'],...cranes.map(c=>[c,c])])+'</div>';
+ const stats=loadStats(rows),names=['Fila','Carga','Amarração'];
+ const cards=kpis([['Tempo de campo',precise(stats.total)+' min'],...names.map((n,i)=>[n,precise(stats.stages[i])+' min',f(series(rows,i+3).length,0)+' apontamentos'])]);
+ const dispersion=panel('Variação do tempo de campo','Distribuição da soma individual W + Z + AC nas viagens com as três etapas preenchidas.',kpis([['Viagens completas',f(stats.full.length,0)],['Desvio padrão populacional',precise(stats.sd)+' min'],['Mediana',precise(percentile(stats.full,.5))+' min'],['P90',precise(percentile(stats.full,.9))+' min']]));
+ const arrived=rows.filter(r=>r[2]);
+ const daily=[...group(arrived,r=>r[2].slice(0,10))].sort(([a],[b])=>a.localeCompare(b));
+ const details=(label,list)=>{const s=loadStats(list);return [text(label),f(list.length,0),...s.stages.map(precise),precise(s.total),precise(s.sd)];};
+ const cols=['Registros','Fila (min)','Carga (min)','Amarração (min)','Campo (min)','Desvio (min)'];
+ const dailyChart=panel('Tempo de campo por dia','Data de início da fila. As barras mostram as três médias e a linha mostra o volume.',combo(daily.map(([d])=>iso(d)),daily.map(([,rs])=>loadStats(rs).stages),daily.map(([,rs])=>rs.length),names)+
+ '<details><summary>Ver valores diários</summary>'+table(['Dia',...cols],daily.map(([d,rs])=>details(iso(d),rs)))+'</details>');
+ const cut=Number(state.loadCut),hasCut=state.loadCut!==''&&Number.isFinite(cut)&&cut>0;
+ const measured=rows.filter(r=>r[6]!=null),kept=measured.filter(r=>r[6]<cut),after=loadStats(kept),baseline=loadStats(measured);
+ const sim=panel('Simulação de expurgo','O cenário retira viagens com Tempo Campo (AE) igual ou superior ao limite e recalcula separadamente as médias W, Z e AC. O ganho compara viagens com AE preenchido.',
+ '<label>Expurgar a partir de (min) <input type="number" min="0.01" step="any" data-change="loadCut" value="'+text(state.loadCut)+'"></label>'+
+ (hasCut?kpis([['Média antes',precise(baseline.total)+' min'],['Média após expurgo',precise(after.total)+' min'],['Redução simulada',precise(after.total===null||baseline.total===null?null:baseline.total-after.total)+' min'],['Viagens retiradas',f(measured.length-kept.length,0)+' / '+f(measured.length,0)]])+table(['Cenário','Fila','Carga','Amarração','Campo'],[['Após expurgo',...after.stages.map(precise),precise(after.total)]]):note('Informe um limite positivo.')));
+ const weekday=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+ const days=[1,2,3,4,5,6,0].map(k=>{const list=arrived.filter(r=>new Date(r[2].slice(0,10)+'T12:00Z').getUTCDay()===k);return [weekday[k],list];});
+ const heat=panel('Concentração de chegadas','Contagem por início da fila. Cada linha destaca as horas com maior volume naquele dia da semana.',table(['Dia',...Array.from({length:24},(_,i)=>hour(i))],days.map(([label,list])=>{
+  const slots=Array(24).fill(0);for(const r of list)slots[+r[2].slice(11,13)]++;
+  const peak=Math.max(1,...slots);return [label,...slots.map(n=>'<span style="display:block;background:hsl(151 45% '+(97-43*n/peak)+'%)">'+f(n,0)+'</span>')];
+ })));
+ const ranks=[...group(rows,r=>r[7]||'Sem grua realizada')].map(([name,list])=>({name,list,stats:loadStats(list)})).sort((a,b)=>(b.stats.total??-Infinity)-(a.stats.total??-Infinity));
+ return header+filters+cards+note('Campo = média de W + média de Z + média de AC. Cada média usa os valores numéricos da sua coluna, incluindo zeros. As análises de chegada usam os '+f(arrived.length,0)+' registros com início de fila.')+dispersion+sim+dailyChart+heat+
+ panel('Tempo por dia da semana','Médias por etapa e dispersão entre viagens.',table(['Dia',...cols],days.map(([label,list])=>details(label,list))))+
+ panel('Gruas por tempo médio de campo','Ordenadas do maior tempo médio para o menor. Compare o volume e a etapa que concentra o tempo.',table(['Grua realizada',...cols],ranks.map(r=>details(r.name,r.list))))+manager;
+}
+
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- for(const key of ['postos','ciclo','cadastro']){
+ for(const key of ['postos','ciclo','cadastro','analises']){
   const a=document.getElementById('nav-'+key);
   if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
@@ -731,7 +778,7 @@ function render(focusSearch=false,caret=null){
   link.toggleAttribute('data-current',current);
   if(current){link.closest('details').open=true;document.getElementById('nav-ciclo').parentElement.open=true;}
  }
- const report=mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+ const report=mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
  const activeTab=mode==='ciclo'?tabsCycle.find(([id])=>id===state.cycleTab):mode==='postos'?fuelSub.find(([id])=>id===state.fuelTab):null;
  main.innerHTML=report.replace('</header>',
   '<button class="print-button" data-print-report="1">Imprimir</button></header>')+
