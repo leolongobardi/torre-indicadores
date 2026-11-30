@@ -7,7 +7,7 @@ const fail=(error,status)=>json({error},status);
 const headers='id, kind, name, date_start AS start, date_end AS end, imported_at AS imported, row_count AS count, skipped';
 
 function goodMeta(s,id){
- return s?.id===id&&['fuel','cycle'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
+ return s?.id===id&&['fuel','cycle','fence'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
  calendar.test(s.start)&&calendar.test(s.end)&&s.start<=s.end&&[s.count,s.skipped].every(n=>Number.isSafeInteger(n)&&n>=0)&&s.count>0&&s.count<=500000;
 }
 const chunk=(db,id,seq,encoded,stamp)=>db.prepare(
@@ -19,6 +19,7 @@ const numberCell = value => value === null || Number.isFinite(value);
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value);
 function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
+ if(kind==='fence')return r.length===5&&[1,2].every(i=>textCell(r[i])&&r[i]?.trim())&&timestamp(r[3])&&timestamp(r[4])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
  if (kind === 'fuel') return r.length === 11 && !!r[1] && [1,3,4].every(i=>textCell(r[i])) &&
   [0,1].includes(r[2]) && [0,1].includes(r[5]) && timestamp(r[6]) &&
   [7,8,9].every(i=>r[i]===null || timestamp(r[i])) && Number.isFinite(r[10]) && r[10]>=0;
@@ -95,7 +96,11 @@ async function update(request,db,id){
   '(SELECT COALESCE(SUM(length(content)),0) FROM source_chunks) + ? <= 192000000').bind(stamp,revision,id,content.length);
  const writes=[gate];
   writes.push(db.prepare('INSERT INTO sources SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE '+commitCondition)
-   .bind(id,source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
+   .bind(id,source.kind==='fence'?'cycle':source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
+  if(source.kind==='fence'){
+   await ensureFenceTypes(db);
+   writes.push(db.prepare('INSERT INTO fence_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
+  }
   for(let i=0;i<content.length;i+=600_000)writes.push(chunk(db,id,i/600_000,content.slice(i,i+600_000),stamp));
 
  const [result]=await db.batch(writes);
@@ -176,6 +181,8 @@ async function sourceVisibility(request,db,id,archiving){
  return result.meta.changes?json({revision:revision+1}):fail('A base ou a revisão mudou. Atualize a página.',409);
 }
 
+// The original sources table restricts kind to fuel/cycle. This extension preserves existing catalogs.
+const ensureFenceTypes=db=>db.prepare('CREATE TABLE IF NOT EXISTS fence_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 async function api(request,env,path){
  if(path==='/api/data/versao' && request.method==='GET')return json({importacaoPublica:true,formatos:['xlsx','xlsm'],validacao:'estrutura'});
  if(!env.DB)return fail('Banco de dados do Torre Indicadores indisponível.',503);
@@ -186,9 +193,10 @@ async function api(request,env,path){
  if(request.method==='DELETE'&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(path==='/api/data'||request.method==='DELETE'||path.endsWith('/restaurar'))await env.DB.prepare('CREATE TABLE IF NOT EXISTS source_archive (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
  if(path==='/api/data'&&request.method==='GET'){
+  await ensureFenceTypes(env.DB);
   const [h,s]=await env.DB.batch([
    env.DB.prepare('SELECT revision FROM catalogue WHERE singleton=1'),
-   env.DB.prepare('SELECT '+headers+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
+   env.DB.prepare('SELECT '+headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' ELSE kind END AS kind,")+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
   return json({revision:h.results[0].revision,sources:s.results.filter(row=>!row.archived),archived:s.results.filter(row=>row.archived)});
  }
  const restore=path.endsWith('/restaurar');

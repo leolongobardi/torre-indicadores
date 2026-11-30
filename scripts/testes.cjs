@@ -15,7 +15,7 @@ const context=(source)=>({
  window:{torreData:Fonte.consolidate(source),addEventListener(){},scrollTo(){}},
  document:{querySelectorAll(){return [];},getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
  location:{hash:'#postos'}, requestAnimationFrame(){},Intl,AbortController,assert,
- Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
+ Fonte,Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
 });
 
 test('As bases iniciais preservam os indicadores e a exclusão muda só o painel correspondente',{skip:!seeds.length},()=>{
@@ -124,4 +124,13 @@ test('Descarga distingue excesso positivo do saldo e usa dias sem chegadas',()=>
  assert.match(html,/01\/11 · 2 registros às 07h/);
  assert.match(html,/Chegadas por hora e destino/);
  assert.doesNotMatch(html,/Desempenho por modal/);
+});
+
+test('Cercas respeitam prefixo, limites da etapa 4, lacunas e simultaneidade',()=>{
+ const t=m=>'2026-11-13T12:'+String(m).padStart(2,'0')+':00';
+ const rows=[[0,'JSL255','A',t(0),t(30)],[0,'JSL255','A',t(0),t(30)],[0,'JSL255','B',t(20),t(50)],[0,'XYZ','C',t(0),t(40)]];
+ const trip=[];trip[13]=30;trip[24]=[['jsl-255',t(10),t(25)],['JSL255',t(35),t(50)]];
+ const result=Fonte.fenceBreakdown([trip],Fonte.fenceIndex([{rows}]));
+ assert.equal(result.matched,1);assert.equal(result.minutes,30);
+ assert.deepEqual([...result.totals],[['A',10],['A + B',5],['B',15]]);
 });

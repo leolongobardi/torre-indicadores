@@ -82,7 +82,9 @@ const Fonte=(()=>{
    const rows=[];
    for(const line of sheet.matchAll(rowPattern)){
     const cells=parseCells(line[1],strings);
-    if(!found){if(kind==='trucks'){
+    if(!found){if(kind==='fence'){
+     const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
+    }else if(kind==='trucks'){
      const names=cells.map(key);layout=['id da frota','operador'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
     }else if(kind==='cycle'){
      const names=cells.map(key);layout=cycleHeader.map(k=>names.indexOf(k));
@@ -95,6 +97,12 @@ const Fonte=(()=>{
      if(prefix && (operator||prefix.toUpperCase().startsWith('TLD')))rows.push([prefix,prefix.toUpperCase().startsWith('TLD')?'TLD':operator]);
      continue;
     }
+    if(kind==='fence'){
+     const [prefix,label,entry,exit]=layout.map(i=>cells[i]);
+     const start=date(entry,mac),end=date(exit,mac);
+     if(has(prefix)&&has(label)&&start&&end&&end>start)rows.push([day(start),val(prefix),val(label),start,end]);else skipped++;
+     continue;
+    }
     const row=project(kind,layout?layout.map(i=>cells[i]):cells,mac);
     if(row&&dest>=0)row.push(val(cells[dest]));
     if(row)rows.push(row);else skipped++;
@@ -105,6 +113,7 @@ const Fonte=(()=>{
     return make(kind,file.name,rows,skipped);
    }
   }
+  if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
   if(kind==='trucks')throw Error('Cabeçalhos esperados: Id da Frota e Operador.');
   throw new Error(kind==='fuel'?'Não encontrei os cabeçalhos da base de postos (Entrada Cerca, Entrada IONICS, Saída IONICS e Tempo Cerca).':
    'Não encontrei os cabeçalhos da base de ciclo (ID Viagem, Tempo Logístico e Tempo Decorrido).');
@@ -194,13 +203,56 @@ const Fonte=(()=>{
    trips.push([(sets[0][0]??a[0])[0],id,by(7,by(14,'Sem modal')),by(3,'Sem mesorregião'),by(2,'Sem bloco'),crane,by(4,'Sem talhão'),by(6,'Sem prefixo'),
     distance.length?round(distance.reduce((x,y)=>x+y,0),3):null,mask,...steps,...sub,first,aggregate(field),aggregate(kept),
     list.filter(r=>key(r[10])==='carregamento').map(r=>[r[11],r[12],r[5]||crane,r[6]||by(6,'Sem prefixo')]),
-    sets[3].find(r=>has(r[15]))?.[15]??by(15,'Sem destino informado'),sets[3].find(r=>r[11])?.[11]??null]);
+    sets[3].find(r=>has(r[15]))?.[15]??by(15,'Sem destino informado'),sets[3].find(r=>r[11])?.[11]??null,
+    sets[3].filter(r=>r[11]&&r[12]>r[11]).map(r=>[r[6]||by(6,''),r[11],r[12]])]);
   }
   return {trips:trips.sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1])),audit:{rows,noId,invalidMinutes,unmapped}};
  }
- function consolidate(sources){
-  return {fuel:consolidateFuel(sources.filter(s=>s.kind==='fuel')),cycle:consolidateCycle(sources.filter(s=>s.kind==='cycle'))};
+ const truckKey=s=>String(s||'').trim().toUpperCase().replace(/[\s-]/g,'');
+ const instant=s=>Date.parse(s+'Z');
+ function fenceIndex(sources){
+  const index=new Map();
+  for(const src of sources)for(const [,prefix,label,start,end] of src.rows){
+   const k=truckKey(prefix);
+   if(!index.has(k))index.set(k,[]);
+   index.get(k).push({label,start:instant(start),end:instant(end)});
+  }
+  for(const events of index.values()){
+   events.sort((a,b)=>a.start-b.start);
+   let end=0;for(const e of events){end=Math.max(end,e.end);e.maxEnd=end;}
+  }
+  return index;
  }
- return {spreadsheet,make,consolidate};
+ function fenceBreakdown(trips,index){
+  const totals=new Map();let matched=0,minutes=0;
+  for(const trip of trips){
+   const edges=[];
+   for(const [prefix,start,end] of trip[24]||[]){
+    const events=index.get(truckKey(prefix))||[],a=instant(start),b=instant(end);
+    let lo=0,hi=events.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(events[mid].maxEnd<=a)lo=mid+1;else hi=mid;}
+    for(let i=lo;i<events.length&&events[i].start<b;i++){
+     const e=events[i],left=Math.max(a,e.start),right=Math.min(b,e.end);
+     if(left<right)edges.push([left,e.label,1],[right,e.label,-1]);
+    }
+   }
+   if(!edges.length)continue;
+   matched++;minutes+=trip[13];
+   edges.sort((a,b)=>a[0]-b[0]);const active=new Map();let prev=edges[0][0];
+   for(const [time,label,delta] of edges){
+    if(time>prev&&active.size){
+     const name=[...active.keys()].sort().join(' + ');
+     totals.set(name,(totals.get(name)||0)+(time-prev)/60000);
+    }
+    const n=(active.get(label)||0)+delta;if(n)active.set(label,n);else active.delete(label);
+    prev=time;
+   }
+  }
+  return {matched,minutes,totals};
+ }
+ function consolidate(sources){
+  return {fences:fenceIndex(sources.filter(s=>s.kind==='fence')),fuel:consolidateFuel(sources.filter(s=>s.kind==='fuel')),cycle:consolidateCycle(sources.filter(s=>s.kind==='cycle'))};
+ }
+ return {spreadsheet,make,consolidate,fenceIndex,fenceBreakdown};
 })();
 if(typeof module!=='undefined')module.exports=Fonte;

@@ -5,7 +5,15 @@ const Gerencia=(()=>{
  const fmt=new Intl.NumberFormat('pt-BR');
  const day=x=>x.split('-').reverse().join('/');
  const date=x=>new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(x));
- const scope=kind=>kind==='fuel'?'Postos':'Ciclo';
+ const scope=kind=>kind==='fuel'?'Postos':kind==='fence'?'Tempos de Cerca':'Ciclo';
+ function coverage(s){
+  const days=new Set();
+  for(const row of s.rows){
+   const end=Date.parse(row[4]+'Z')-1;
+   for(let t=Date.parse(row[0]+'T00:00:00Z');t<=end;t+=86400000)days.add(new Date(t).toISOString().slice(0,10));
+  }
+  return '<details><summary>'+days.size+' dias com cobertura</summary>'+[...days].sort().map(day).join(' · ')+'</details>';
+ }
  function html(kind){
   const list=Repositorio.sources.filter(x=>x.kind===kind);
   const archived=Repositorio.archived.filter(x=>x.kind===kind);
@@ -14,7 +22,7 @@ const Gerencia=(()=>{
   <p id="upload-status" class="note" role="status" aria-live="polite"></p>
   <p class="note">${Repositorio.hosted?'As alterações são salvas no catálogo deste projeto e ficam disponíveis em outros aparelhos.':'Neste HTML, as alterações ficam salvas neste navegador.'}</p></section>
   <section class="panel"><div class="phead"><div><h2>Bases importadas</h2><p>${fmt.format(list.length)} ${list.length===1?'base ativa':'bases ativas'} neste painel. Ao excluir uma base, os indicadores são recalculados.</p></div></div>
-  ${list.length?`<div class="tablewrap"><table><thead><tr><th scope="col">Planilha</th><th scope="col">Período</th><th scope="col">Linhas lidas</th><th scope="col">Importada em</th><th scope="col">Ação</th></tr></thead><tbody>${list.map(s=>`<tr><td><strong>${esc(s.name)}</strong></td><td>${day(s.start)} a ${day(s.end)}</td><td>${fmt.format(s.count)}${s.skipped?` <small>(${fmt.format(s.skipped)} ignoradas)</small>`:''}</td><td>${date(s.imported)}</td><td><button type="button" data-remove-source="${s.id}" aria-label="Excluir ${esc(s.name)}">Excluir base</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhuma planilha importada neste painel.</p>'}</section>${archived.length?`<section class="panel"><h2>Bases excluídas</h2>${archived.map(s=>`<p>${esc(s.name)} · ${day(s.start)} a ${day(s.end)} <button data-restore-source="${s.id}">Restaurar</button></p>`).join('')}</section>`:''}`;
+  ${list.length?`<div class="tablewrap"><table><thead><tr><th scope="col">Planilha</th><th scope="col">Período</th><th scope="col">Linhas lidas</th><th scope="col">Importada em</th><th scope="col">Ação</th></tr></thead><tbody>${list.map(s=>`<tr><td><strong>${esc(s.name)}</strong></td><td>${day(s.start)} a ${day(s.end)}${kind==='fence'?coverage(s):''}</td><td>${fmt.format(s.count)}${s.skipped?` <small>(${fmt.format(s.skipped)} ignoradas)</small>`:''}</td><td>${date(s.imported)}</td><td><button type="button" data-remove-source="${s.id}" aria-label="Excluir ${esc(s.name)}">Excluir base</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhuma planilha importada neste painel.</p>'}</section>${archived.length?`<section class="panel"><h2>Bases excluídas</h2>${archived.map(s=>`<p>${esc(s.name)} · ${day(s.start)} a ${day(s.end)} <button data-restore-source="${s.id}">Restaurar</button></p>`).join('')}</section>`:''}`;
  }
  const setMessage=(message,error=false)=>{
   const status=document.getElementById('upload-status');

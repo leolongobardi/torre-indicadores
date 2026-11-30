@@ -45,7 +45,7 @@ const group=(rows,key)=>{
 };
 const timeHM=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0');
 const state={fuelTab:location.hash==='#postos/importacao'?'importacao':'visao',cycleTab:location.hash==='#ciclo/importacao'?'importacao':'visao',station:'all',basis:'all',scScope:'all',rank:'modal',loadRank:'meso',dropRank:'modal',quality:'all',page:1,
- outliers:'excluir',campoDia:cycleMax,postoDia:'',query:'',sort:'avg',up:false,modal:'',meso:'',bloco:'',grua:'',inicio:cycleMin,fim:cycleMax};
+ outliers:'excluir',campoDia:cycleMax,postoDia:'',query:'',sort:'avg',up:false,modal:'',meso:'',bloco:'',grua:'',destino:'',inicio:cycleMin,fim:cycleMax};
 let charts=[],lastCaseRows=[];
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
@@ -303,12 +303,13 @@ function fuel(){
 const tripRows=data.cycle.trips;
 const groups={modal:'Modal',meso:'Mesorregião',bloco:'Bloco',grua:'Grua'};
 const tabsCycle=[['visao','Visão geral'],['carga','Carregamento'],['campoDia','Carregamento analítico'],['campoSim','Simulação de tempos'],['descarga','Descarga'],['descDia','Descarga analítica'],['meta','Parâmetros'],['viagens','Conferência de viagens'],['importacao','Importação']];
-tabsCycle.push(['docs','Documentação geral']);
+tabsCycle.push(['cercas','Tempos de Cerca'],['docs','Documentação geral']);
 function cycleRoute(){const id=location.hash.split('/')[1];return tabsCycle.some(([key])=>key===id)?id:'visao';}
 state.cycleTab=cycleRoute();
 const options=(rows,index,all)=>[['',all],...[...new Set(rows.map(r=>r[index]))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(x=>[x,x])];
 function tripFilter(){
  return tripRows.filter(r=> (state.cycleTab==='descDia'?r[23]?.slice(0,10)===state.campoDia:state.cycleTab==='campoDia'?r[18]?.slice(0,10)===state.campoDia:(state.cycleTab==='descarga'?dropDate(r):r[0])>=state.inicio&&(state.cycleTab==='descarga'?dropDate(r):r[0])<=state.fim)
+  &&(!['descDia','descarga'].includes(state.cycleTab)||!state.destino||r[22]===state.destino)
   &&['modal','meso','bloco','grua'].every(k=>!state[k]||r[xCycle[k]]===state[k])).map(r=>{const fld=r[state.outliers==='excluir'?20:19];if(!fld)return r;const copy=r.slice();copy[11]=fld[0];copy.splice(14,4,...fld.slice(1));return copy;});
 }
 function tripStats(rows){
@@ -622,10 +623,17 @@ function destinationChart(rows){
  const ranking=rankMean(rows,22,13);
  return panel('Tempo médio por destino','Minutos por viagem com etapa 4 válida.',rankBars(ranking.map(r=>({label:r.name,m:r.avg})),'m'));
 }
+function fencePanel(rows){
+ const {matched,minutes,totals}=Fonte.fenceBreakdown(rows,data.fences||new Map());
+ const sub='Aderência · '+f(matched,0)+' de '+f(rows.length,0)+' viagens com descarga válida ('+f(rows.length?100*matched/rows.length:0)+'%).';
+ const values=[...totals].sort((a,b)=>b[1]-a[1]).map(([label,v])=>({label,m:v/matched}));
+ if(matched)values.unshift({label:'Descarga total · ciclo',m:minutes/matched});
+ return panel('Descarga por descrição de cerca',sub,matched?rankBars(values,'m')+note('Minutos médios por viagem vinculada. O total vem da etapa 4. A abertura usa os minutos de coincidência com o rastreador. Cercas simultâneas aparecem juntas.') :note('Nenhuma coincidência de prefixo e horário no recorte.'));
+}
 function dropDay(rows){
  const ranking=rankMean(rows,22,13),valid=rows.filter(r=>r[13]!=null);
  const slots=Array.from({length:24},(_,i)=>i);
- return dropCards(valid)+destinationChart(valid)+panel('Descarga por destino e hora','Média em minutos pela hora de início da etapa 4.',table(['Destino',...slots.map(hour)],ranking.map(d=>[text(d.name),...slots.map(h=>f(mean(series(d.list.filter(r=>r[23]&&+r[23].slice(11,13)===h),13))))])))+
+ return dropCards(valid)+fencePanel(valid)+destinationChart(valid)+panel('Descarga por destino e hora','Média em minutos pela hora de início da etapa 4.',table(['Destino',...slots.map(hour)],ranking.map(d=>[text(d.name),...slots.map(h=>f(mean(series(d.list.filter(r=>r[23]&&+r[23].slice(11,13)===h),13))))])))+
  panel('Ranking diário de descarga','Destinos ordenados pelo maior tempo médio.',table(['Destino','Viagens','Descarga média','Mediana','P90','Máximo'],ranking.map(d=>{const times=series(d.list,13);return [text(d.name),times.length,min(d.avg),min(percentile(times,.5)),min(percentile(times,.9)),min(Math.max(...times))];})));
 }
 const dropDate=r=>r[23]?.slice(0,10)||r[0];
@@ -668,7 +676,7 @@ function discharge(rows){
  const balances=ranking(byDest),limit=Math.max(1,...balances.map(q=>Math.abs(balance(q[1]))));
  const lost=panel('Saldo de horas perdidas por destino','Soma de descarga menos meta, em horas.',balances.map(([name,list])=>{const v=balance(list);return '<div>'+text(name)+' · '+f(v)+' h<div class="signed-bar"><i style="left:'+(v<0?50-50*Math.abs(v)/limit:50)+'%;width:'+50*Math.abs(v)/limit+'%;background:'+(v<0?green:ochre)+'"></i></div></div>';}).join('')||note('Sem registros no período.'));
  const pair=(a,b)=>'<div class="cycle-periods paired">'+a+b+'</div>';
- return highlights+dropCards(rs)+fieldHistory(valid,'drop')+pair(destinationChart(rs),trend)+heat+pair(points,lost);
+ return highlights+dropCards(rs)+fencePanel(rs)+fieldHistory(valid,'drop')+pair(destinationChart(rs),trend)+heat+pair(points,lost);
 }
 function documentation(){
  const sections=[
@@ -694,6 +702,7 @@ function cycleCases(rows){
   kpis([['Viagens selecionadas',f(filtered.length,0)],['Completas',f(filtered.filter(r=>r[9]===15).length,0)],['Incompletas',f(filtered.filter(r=>r[9]!==15).length,0)],['Carregamento médio',min(mean(series(filtered,16))),'Status Carregamento da etapa 2'],['Descarga média',min(mean(series(filtered,13))),'Etapa 4'],['Tempo total médio',min(mean(completeMinutes(filtered))),'Completas com tempo válido']])+table(['Data','ID da viagem','Prefixo','Modal','Mesorregião','Bloco','Grua','Talhão','Situação','Faltam','Vazio min','Carregamento efetivo (min)','Campo total (min)','Carregado min','Descarga min','Total min','Km'],view.map(r=>r.map(text)))+pages);
 }
 function cycle(){
+ if(state.cycleTab==='cercas')return heading('Tempos de Cerca','Importação e dias cobertos pelo rastreador','')+Gerencia.html('fence');
  if(state.cycleTab==='docs')return documentation();
  if(state.cycleTab==='meta')return heading('Ciclo florestal','Parâmetros','')+goalEditor()+goalEditor(true);
  if(state.cycleTab==='importacao')return heading('Ciclo florestal','Gerencie as planilhas do painel','Importação')+Gerencia.html('cycle');
@@ -703,7 +712,7 @@ function cycle(){
  const date=(k,l)=>`<label>${l}<input type="date" data-change="${k}" value="${state[k]}" min="${cycleMin}" max="${cycleMax}"></label>`;
  const mesoRows=state.meso?tripRows.filter(r=>r[3]===state.meso):tripRows;
  const filteredRows=state.bloco?mesoRows.filter(r=>r[4]===state.bloco):mesoRows;
- const controls=`<div class="filters">${['campoDia','descDia'].includes(state.cycleTab)?dayInput('campoDia',state.campoDia):date('inicio','De')+date('fim','Até')}${select('outliers','Outliers da etapa 2',state.outliers,[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']])}${select('modal','Modal',state.modal,options(tripRows,2,'Todos'))}${select('meso','Mesorregião',state.meso,options(tripRows,3,'Todas'))}${select('bloco','Bloco',state.bloco,options(mesoRows,4,'Todos'))}${select('grua','Grua',state.grua,options(filteredRows,5,'Todas'))}<button data-reset>Limpar filtros</button></div>`;
+ const controls=`<div class="filters">${['campoDia','descDia'].includes(state.cycleTab)?dayInput('campoDia',state.campoDia):date('inicio','De')+date('fim','Até')}${select('outliers','Outliers da etapa 2',state.outliers,[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']])}${select('modal','Modal',state.modal,options(tripRows,2,'Todos'))}${select('meso','Mesorregião',state.meso,options(tripRows,3,'Todas'))}${select('bloco','Bloco',state.bloco,options(mesoRows,4,'Todos'))}${select('grua','Grua',state.grua,options(filteredRows,5,'Todas'))}${['descarga','descDia'].includes(state.cycleTab)?select('destino','Destino',state.destino,options(tripRows.filter(r=>r[13]!=null),22,'Todos')):''}<button data-reset>Limpar filtros</button></div>`;
  const dates=`${iso(cycleMin)} a ${iso(cycleMax)}/${cycleMax.slice(0,4)}`;
  return heading('Ciclo florestal','Tempo logístico por viagem, etapa e frente de operação',dates)+controls+displays[state.cycleTab](rows)+footer(
   'Fontes disponíveis na aba Importação de Ciclo.',
@@ -763,7 +772,7 @@ main.addEventListener('click',e=>{
   state.up=state.sort===d.sort?!state.up:d.sort==='label';
   state.sort=d.sort;state.page=1;render();
  }else if(d.reset!=null){
-  Object.assign(state,{modal:'',meso:'',bloco:'',grua:'',inicio:cycleMin,fim:cycleMax});resetList();render();
+  Object.assign(state,{modal:'',meso:'',bloco:'',grua:'',destino:'',inicio:cycleMin,fim:cycleMax});resetList();render();
  }else if(d.export){downloadCases(d.export);}
 },opt);
 main.addEventListener('change',e=>{
