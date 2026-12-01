@@ -491,15 +491,19 @@ function agenda(rows){
  const day=state.campoDia,origin=Date.parse(day+'T00:00:00Z');
  const offset=s=>(Date.parse(s+'Z')-origin)/3600000;
  const br=s=>s.slice(0,10).split('-').reverse().join('/')+' '+s.slice(11,19);
- const bars=entries.flatMap(r=>(r[21]||[]).filter(([s,e])=>s&&e&&e>=s&&offset(s)<24&&offset(e)>0).map(([s,e,,cm])=>({s,e,cm,arrival:r[18],id:r[1]})));
  const end=24;
  const axis='<div class="agenda-axis">'+Array.from({length:25},(_,h)=>
   `<span style="left:${100*h/end}%">${String(h).padStart(2,'0')}h</span>`).join('')+'</div>';
- const items=[...group(bars.sort((a,b)=>a.s.localeCompare(b.s)),b=>b.cm)];
- return panel('Agenda · '+text(selectedCrane),'Uma linha por prefixo. As faixas representam os intervalos reais de carregamento. Passe o cursor para ver início, fim e duração.',
- table(['Prefixo','Chegada',axis],items.map(([cm,list])=>[text(cm),[...new Set(list.map(b=>b.arrival.slice(11,16)))].join(', '),
- `<div class="agenda-track">${list.map(b=>`<i title="${text('Início: '+br(b.s)+' · Fim: '+br(b.e)+' · Tempo total: '+min((offset(b.e)-offset(b.s))*60))}" style="position:absolute;top:9px;height:10px;border-radius:5px;background:#28775f;left:${100*Math.max(0,offset(b.s))/end}%;width:${100*(Math.min(24,offset(b.e))-Math.max(0,offset(b.s)))/end}%"></i>`).join('')}</div>`]),'agenda-table'));
-
+ const ordered=entries.slice().sort((a,b)=>a[18].localeCompare(b[18])||String(a[1]).localeCompare(String(b[1])));
+ const lines=ordered.map(r=>{
+  const arrival=r[18],description='Chegada: '+br(arrival)+' · '+r[7]+' · '+r[3]+' · ID '+r[1];
+  const marker='<b title="'+text(description)+'" style="position:absolute;z-index:1;top:3px;bottom:3px;left:'+100*offset(arrival)/end+'%;width:3px;background:#a34413"></b>';
+  const intervals=(r[21]||[]).filter(([s,e])=>s&&e&&e>=s&&offset(s)<24&&offset(e)>0);
+  const ranges=intervals.map(([s,e])=>'<i title="'+text('Início: '+br(s)+' · Fim: '+br(e)+' · Tempo total: '+min((offset(e)-offset(s))*60))+'" style="position:absolute;top:9px;height:10px;border-radius:5px;background:#28775f;left:'+100*Math.max(0,offset(s))/end+'%;width:'+100*(Math.min(end,offset(e))-Math.max(0,offset(s)))/end+'%"></i>').join('');
+  return [text(r[7]),'<time title="'+text(description)+'">'+text(arrival.slice(11,19))+'</time>','<div class="agenda-track">'+ranges+marker+'</div>'];
+ });
+ return panel('Agenda · '+text(selectedCrane)+' · '+iso(day),ordered.length+' chegadas. Uma linha por viagem, inclusive quando o prefixo se repete.',
+ legend([['#a34413','Chegada · início da etapa 2'],['#28775f','Intervalo de carregamento registrado']])+table(['Prefixo','Chegada',axis],lines,'agenda-table'));
 }
 function fieldDay(rows){
  const valid=rows.filter(r=>r[11]!=null),slots=Array.from({length:24},(_,i)=>i);
@@ -507,7 +511,7 @@ function fieldDay(rows){
   .sort((a,b)=>b.loss-a.loss||a.name.localeCompare(b.name));
  const cranes=rankLoss(5),mesos=rankLoss(3);
  const hoursLost=v=>f(v)+' h';
- const peak=[...group(rows,r=>JSON.stringify([hh(r),r[5],r[3]]))].sort((a,b)=>b[1].length-a[1].length)[0];
+ const peak=[...group(rows,r=>JSON.stringify([hh(r),r[5]]))].sort((a,b)=>b[1].length-a[1].length)[0];
  const p=peak&&JSON.parse(peak[0]);
  const worst=r=>{
   if(!r)return 'Sem registros.';
@@ -516,7 +520,7 @@ function fieldDay(rows){
  };
  const highlight=panel('Destaques do dia - '+iso(state.campoDia),'',
   '<p>Maior saldo de horas perdidas por grua: '+worst(cranes[0])+'</p><p>Maior saldo de horas perdidas por mesorregião: '+worst(mesos[0])+'</p><p>Pico de chegadas: '+
-  (peak?'<strong>'+f(peak[1].length,0)+' registros</strong> às '+hour(p[0])+' · '+text(p[1])+' · '+text(p[2])+'.':'Sem chegadas.')+'</p>').replace('class="panel"','class="panel field-highlights"');
+  (peak?'<strong>'+f(peak[1].length,0)+' registros</strong> às '+hour(p[0])+' · '+text(p[1])+' · '+[...group(peak[1],r=>r[3])].map(([meso,list])=>text(meso)+' ('+list.length+')').join(', ')+'.':'Sem chegadas.')+'</p>').replace('class="panel"','class="panel field-highlights"');
  const hourly=slots.map(h=>mean(series(valid.filter(r=>hh(r)===h),11)));
 
  const counts=[...group(rows,r=>r[5])].map(([name,list])=>{
