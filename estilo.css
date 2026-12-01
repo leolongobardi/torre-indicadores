@@ -137,3 +137,6 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .agenda-axis{height:34px;font-size:12px;font-variant-numeric:tabular-nums}
 .agenda-axis span{position:absolute;top:7px;transform:translateX(-50%)}
 .agenda-track{height:28px;background-color:#f1f5f2;background-image:linear-gradient(to right,#b9c9c1 1px,transparent 1px);background-size:calc(100% / 24) 100%;box-shadow:inset -1px 0 #b9c9c1}
+.rail .cycle-links>summary{background:#285541;color:#fff;border-left:4px solid #9cdbb2;padding:9px 10px;border-radius:6px;font-size:16px;font-weight:750}
+.rail .cycle-links>details{margin-left:14px;padding-left:9px;border-left:1px solid #527162}
+.rail .cycle-links>details>summary{color:#d3e6da;font-size:14px;font-weight:600}

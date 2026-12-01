@@ -76,17 +76,17 @@ function chart(label,draw,short=false){
  const index=charts.push(draw)-1;
  return `<canvas class="chart ${short?'short':''}" data-chart="${index}" role="img" aria-label="${label}">${label}</canvas>`;
 }
-function plot(el,max,labels,paint){
+function plot(el,max,labels,paint,lower=0){
  const rect=el.getBoundingClientRect(), w=rect.width,h=rect.height;
  if(!w||!h)return;
  const ratio=Math.min(window.devicePixelRatio||1,2);
  el.width=Math.round(w*ratio);el.height=Math.round(h*ratio);
  const c=el.getContext('2d');c.scale(ratio,ratio);
  const left=43,right=w-12,top=12,base=h-31,span=right-left;
- const X=x=>left+x*span,Y=y=>base-y/(max||1)*(base-top);
+ const X=x=>left+x*span,Y=y=>base-(y-lower)/((max-lower)||1)*(base-top);
  c.font='12px system-ui';c.textBaseline='middle';
  for(let i=0;i<=4;i++){
-  const v=(max||1)*i/4,y=Y(v);
+  const v=lower+((max-lower)||1)*i/4,y=Y(v);
   c.strokeStyle='#e1e9e3';c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();
   c.fillStyle='#4e6658';c.textAlign='right';c.fillText(f(v,v%1?1:0),left-6,y);
  }
@@ -735,20 +735,27 @@ function loadStats(rows){
  return {stages,total:stages.every(Number.isFinite)?stages.reduce((a,b)=>a+b):null,full,
   sd:avg===null?null:Math.sqrt(full.reduce((s,v)=>s+(v-avg)**2,0)/full.length)};
 }
-function variability(rows,stats,names){
- const populations=[...names.map((_,i)=>series(rows,3+i)),stats.full];
- const matrix=populations.map((values,i)=>{
-  const sorted=[...values].sort((a,b)=>a-b),avg=mean(sorted);
-  const sd=sorted.length?Math.sqrt(sorted.reduce((acc,x)=>acc+(x-avg)**2,0)/sorted.length):null;
-  return [names[i]||'Campo completo',f(values.length,0),precise(avg),precise(sd),...Array.from([.25,.5,.75,.9,.95],p=>precise(percentile(sorted,p)))];
+function variability(rows){
+ const measured=rows.filter(r=>Number.isFinite(r[6]));
+ const ordered=measured.slice().sort((a,b)=>a[6]-b[6]);
+ if(!ordered.length)return panel('Variação do tempo de campo','',note('Nenhum registro com tempo de campo no recorte.'));
+ const scenarios=Array.from({length:19},(_,i)=>{
+  const p=95-i*5,pos=(ordered.length-1)*p/100,lo=Math.floor(pos);
+  const limit=ordered[lo][6]+(ordered[Math.ceil(pos)][6]-ordered[lo][6])*(pos-lo);
+  const kept=ordered.filter(r=>r[6]<=limit),removed=ordered.length-kept.length;
+  const stages=[3,4,5].map(k=>mean(series(kept,k)));
+  const simulated=stages.every(Number.isFinite)?stages.reduce((a,b)=>a+b,0):null;
+  return ['<span title="Limite: '+precise(limit)+' min">P'+p+'</span>',f(kept.length,0),f(removed,0),precise(100*removed/ordered.length)+'%',precise(simulated)];
  });
- const bins=Array(13).fill(0);
- for(const t of stats.full)bins[Math.max(0,Math.min(12,Math.floor(t/15)))]++;
- const labels=bins.map((_,i)=>i===12?'180+':i*15+'–<'+(i+1)*15);
- const histogram=stacked(labels.map((label,i)=>[label,[bins[i]],label+' min · '+bins[i]+' viagens']),[navy],true);
- return panel('Variação do tempo de campo','Viagens por faixa de 15 minutos. A última barra reúne os tempos a partir de 180 min.',histogram+
- table(['Processo','Registros','Média','Desvio padrão','P25','Mediana','P75','P90','P95'],matrix)+
- note('Tempos em minutos. O campo individual soma as três etapas da mesma viagem. A linha Campo completo usa apenas viagens com as três medições. P90 é o tempo até o qual se encontram 90% dos registros.'));
+ const matrix=panel('Variação do tempo de campo','Cada percentil usa o tempo total da viagem (AE). Mantêm-se os registros até o corte, inclusive os empates. Tempo de Campo soma as médias de fila, carga e amarração do grupo mantido.',
+ table(['Percentil','Registros considerados','Registros desconsiderados','% desconsiderados','Tempo de Campo'],scenarios)+note('Tempos em minutos. Passe o cursor sobre o percentil para consultar seu limite.'));
+ const dots=ordered.filter(r=>r[2]),low=Math.min(0,ordered[0][6]),high=Math.max(1,ordered.at(-1)[6])*1.03;
+ const labels=Array.from({length:13},(_,i)=>[i/12,String(2*i).padStart(2,'0')+'h']);
+ return matrix+panel('Dispersão · hora de chegada × tempo de campo','Cada ponto representa uma viagem. Eixo horizontal: início da fila. Eixo vertical: tempo total de campo (AE), em minutos.',
+ dots.length?chart('Hora de início da fila e tempo total de campo',el=>plot(el,high,labels,(c,X,Y)=>{
+  c.globalAlpha=.32;c.fillStyle=green;
+  for(const r of dots){const [h,m,s]=r[2].slice(11,19).split(':').map(Number);c.beginPath();c.arc(X((h+m/60+s/3600)/24),Y(r[6]),2.2,0,2*Math.PI);c.fill();}
+ },low)):note('Nenhuma viagem com horário de chegada no recorte.'));
 }
 function loadingOpportunities(rows,stats,names){
  const opportunities=names.map((label,i)=>{
@@ -774,7 +781,7 @@ function loadingAnalysis(){
  const filters='<div class="filters">'+select('loadCrane','Grua',state.loadCrane,[['','Todas'],...cranes.map(c=>[c,c])])+'</div>';
  const stats=loadStats(rows),names=['Fila','Carga','Amarração'];
  const cards=kpis([['Tempo de campo',precise(stats.total)+' min'],...names.map((n,i)=>[n,precise(stats.stages[i])+' min',f(series(rows,i+3).length,0)+' apontamentos'])]);
- const dispersion=variability(rows,stats,names);
+ const dispersion=variability(rows);
  const arrived=rows.filter(r=>r[2]);
  const daily=[...group(arrived,r=>r[2].slice(0,10))].sort(([a],[b])=>a.localeCompare(b));
  const details=(label,list)=>{const s=loadStats(list);return [text(label),f(list.length,0),...s.stages.map(precise),precise(s.total),precise(s.sd)];};
