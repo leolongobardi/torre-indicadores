@@ -128,3 +128,12 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .rail .cycle-links details summary{padding:.45rem .2rem}
 .rail .cycle-links a{padding:.4rem .65rem}
 @media print{.cycle-periods.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.paired svg{min-width:0!important}}
+.agenda-table{table-layout:fixed;min-width:920px}
+.agenda-table :is(th,td):nth-child(-n+2){padding:5px 4px;text-align:left;font-size:13px}
+.agenda-table :is(th,td):first-child{width:8ch}
+.agenda-table :is(th,td):nth-child(2){width:15ch;white-space:normal}
+.agenda-table :is(th,td):last-child{padding:0 15px}
+.agenda-axis,.agenda-track{position:relative}
+.agenda-axis{height:34px;font-size:12px;font-variant-numeric:tabular-nums}
+.agenda-axis span{position:absolute;top:7px;transform:translateX(-50%)}
+.agenda-track{height:28px;background-color:#f1f5f2;background-image:linear-gradient(to right,#b9c9c1 1px,transparent 1px);background-size:calc(100% / 24) 100%;box-shadow:inset -1px 0 #b9c9c1}

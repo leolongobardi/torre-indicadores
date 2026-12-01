@@ -493,11 +493,12 @@ function agenda(rows){
  const br=s=>s.slice(0,10).split('-').reverse().join('/')+' '+s.slice(11,19);
  const bars=entries.flatMap(r=>(r[21]||[]).filter(([s,e])=>s&&e&&e>=s&&offset(s)<24&&offset(e)>0).map(([s,e,,cm])=>({s,e,cm,arrival:r[18],id:r[1]})));
  const end=24;
- const axis='<div style="display:flex;justify-content:space-between;min-width:400px">'+Array.from({length:7},(_,i)=>'<span>'+f(end*i/6,0)+'h</span>').join('')+'</div>';
+ const axis='<div class="agenda-axis">'+Array.from({length:25},(_,h)=>
+  `<span style="left:${100*h/end}%">${String(h).padStart(2,'0')}h</span>`).join('')+'</div>';
  const items=[...group(bars.sort((a,b)=>a.s.localeCompare(b.s)),b=>b.cm)];
  return panel('Agenda · '+text(selectedCrane),'Uma linha por prefixo. As faixas representam os intervalos reais de carregamento. Passe o cursor para ver início, fim e duração.',
- table(['Prefixo CM','Horas de chegada',axis],items.map(([cm,list])=>[text(cm),[...new Set(list.map(b=>b.arrival.slice(11,16)))].join(', '),
- `<div style="position:relative;min-width:400px;height:18px;background:#f1f5f2">${list.map(b=>`<i title="${text('Início: '+br(b.s)+' · Fim: '+br(b.e)+' · Tempo total: '+min((offset(b.e)-offset(b.s))*60))}" style="position:absolute;top:4px;height:10px;border-radius:5px;background:#28775f;left:${100*Math.max(0,offset(b.s))/end}%;width:${100*(Math.min(24,offset(b.e))-Math.max(0,offset(b.s)))/end}%"></i>`).join('')}</div>`])));
+ table(['Prefixo','Chegada',axis],items.map(([cm,list])=>[text(cm),[...new Set(list.map(b=>b.arrival.slice(11,16)))].join(', '),
+ `<div class="agenda-track">${list.map(b=>`<i title="${text('Início: '+br(b.s)+' · Fim: '+br(b.e)+' · Tempo total: '+min((offset(b.e)-offset(b.s))*60))}" style="position:absolute;top:9px;height:10px;border-radius:5px;background:#28775f;left:${100*Math.max(0,offset(b.s))/end}%;width:${100*(Math.min(24,offset(b.e))-Math.max(0,offset(b.s)))/end}%"></i>`).join('')}</div>`]),'agenda-table'));
 
 }
 function fieldDay(rows){
@@ -555,9 +556,10 @@ function hourlyPlot(values){
   c.strokeStyle='#ba3a36';c.setLineDash([5,3]);c.beginPath();c.moveTo(X(0),Y(goal));c.lineTo(X(1),Y(goal));c.stroke();c.setLineDash([]);
  }));
 }
-function openDetail(title,html){
+function openDetail(title,html,wide=false){
  const dialog=document.createElement('dialog');
  dialog.style.cssText='width:min(1100px,94vw);max-height:90vh;border:1px solid #c9d6ce;border-radius:12px;padding:18px;color:#183528';
+ if(wide)dialog.style.width='min(1480px,calc(100vw - 20px))';
  dialog.setAttribute('aria-label',title);
  dialog.innerHTML='<form method="dialog" style="text-align:right"><button autofocus>Fechar</button></form>'+html;
  main.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
@@ -832,7 +834,7 @@ main.addEventListener('click',e=>{
  const d=target.dataset;
  if(d.printReport){window.print();return;}
  if(d.goal){saveGoal(target);return;}
- if(d.agenda){selectedCrane=d.agenda;openDetail('Agenda da grua '+d.agenda,agenda(tripFilter()));return;}
+ if(d.agenda){selectedCrane=d.agenda;openDetail('Agenda da grua '+d.agenda,agenda(tripFilter()),true);return;}
  if(d.fraction){
   const removed=removedScenarios.get(d.fraction)||[];
   const groups=[...group(removed,r=>r[5])].sort(([a,ra],[b,rb])=>rb.length-ra.length||a.localeCompare(b));
