@@ -735,6 +735,22 @@ function loadStats(rows){
  return {stages,total:stages.every(Number.isFinite)?stages.reduce((a,b)=>a+b):null,full,
   sd:avg===null?null:Math.sqrt(full.reduce((s,v)=>s+(v-avg)**2,0)/full.length)};
 }
+function bestLap(daily,names){
+ const days=daily.map(([date,rows])=>({date,n:rows.length,...loadStats(rows)}));
+ const winners=names.map((_,stage)=>{
+  const ranked=days.filter(d=>Number.isFinite(d.stages[stage])).sort((a,b)=>
+   a.stages[stage]-b.stages[stage]||a.date.localeCompare(b.date));
+  return ranked[Math.floor(ranked.length/5)];
+ });
+ const benchmark=winners.every(Boolean)?winners.reduce((sum,d,i)=>sum+d.stages[i],0):null;
+ const body=days.map(d=>[d.date.split('-').reverse().join('/'),f(d.n,0),
+  ...d.stages.map((v,i)=>winners[i]===d?'<strong style="background:#c5efd1;color:#10492a;padding:3px 7px;border-radius:4px" title="Referência de '+names[i]+'">'+precise(v)+'</strong>':precise(v)),
+  precise(d.total),precise(d.sd)]);
+ return panel('Melhor volta','Médias diárias em minutos. O verde identifica a referência de cada etapa.',
+  '<p><b>Tempo de campo de referência: '+precise(benchmark)+' min</b> · soma das três referências, que podem ocorrer em dias diferentes.</p>'+
+  table(['Dia','Registros',...names.map(n=>n+' (min)'),'Campo (min)','Desvio (min)'],body)+
+  note('Por etapa, ordenamos os dias com média válida, descartamos os 20% mais rápidos (quantidade de dias arredondada para baixo) e selecionamos o menor tempo restante. Em caso de empate, vale a primeira data. O filtro de grua recalcula as referências.'));
+}
 function variability(rows){
  const measured=rows.filter(r=>Number.isFinite(r[6]));
  const ordered=measured.slice().sort((a,b)=>a[6]-b[6]);
@@ -788,8 +804,7 @@ function loadingAnalysis(){
  const cols=['Registros','Fila (min)','Carga (min)','Amarração (min)','Campo (min)','Desvio (min)'];
  const months=[...group(arrived,r=>r[2].slice(0,7))].sort(([a],[b])=>a.localeCompare(b));
  const monthlyChart=panel('Tempo de campo por mês','Médias calculadas sobre os apontamentos de cada mês de chegada.',combo(months.map(([m])=>m),months.map(([,rs])=>loadStats(rs).stages),months.map(([,rs])=>rs.length),names,null,true));
- const dailyChart=panel('Tempo de campo por dia','Data de início da fila. As barras mostram as três médias e a linha mostra o volume.',combo(daily.map(([d])=>iso(d)),daily.map(([,rs])=>loadStats(rs).stages),daily.map(([,rs])=>rs.length),names)+
- '<details><summary>Ver valores diários</summary>'+table(['Dia',...cols],daily.map(([d,rs])=>details(iso(d),rs)))+'</details>');
+ const dailyChart=panel('Tempo de campo por dia','Data de início da fila. As barras mostram as três médias e a linha mostra o volume.',combo(daily.map(([d])=>iso(d)),daily.map(([,rs])=>loadStats(rs).stages),daily.map(([,rs])=>rs.length),names));
  const cut=Number(state.loadCut),hasCut=state.loadCut!==''&&Number.isFinite(cut)&&cut>0;
  const measured=rows.filter(r=>r[6]!=null),kept=measured.filter(r=>r[6]<cut),after=loadStats(kept),baseline=loadStats(measured);
  const sim=panel('Simulação de expurgo','O cenário retira viagens com Tempo Campo (AE) igual ou superior ao limite e recalcula separadamente as médias W, Z e AC. O ganho compara viagens com AE preenchido.',
@@ -809,7 +824,7 @@ function loadingAnalysis(){
  })));
  const weekChart=legend(names.map((n,i)=>[stageColors[i],n]))+stacked(days.map(([label,list])=>[label,loadStats(list).stages]),stageColors);
  const ranks=[...group(rows,crane)].map(([name,list])=>({name,list,stats:loadStats(list)})).sort((a,b)=>(b.stats.total??-Infinity)-(a.stats.total??-Infinity));
- return header+filters+cards+note('Campo = média de W + média de Z + média de AC. Cada média usa os valores numéricos da sua coluna, incluindo zeros. As análises de chegada usam os '+f(arrived.length,0)+' registros com início de fila.')+monthlyChart+dailyChart+heat+
+ return header+filters+cards+note('Campo = média de W + média de Z + média de AC. Cada média usa os valores numéricos da sua coluna, incluindo zeros. As análises de chegada usam os '+f(arrived.length,0)+' registros com início de fila.')+monthlyChart+dailyChart+bestLap(daily,names)+heat+
  panel('Tempo por dia da semana','Tempo médio total e composição por etapa, em minutos.',weekChart+table(['Dia',...cols],days.map(([label,list])=>details(label,list))))+
  panel('Gruas por tempo médio de campo','Usa a grua realizada quando disponível e a programada nos demais registros.',table(['Grua',...cols],ranks.map(r=>details(r.name,r.list))))+dispersion+sim+preset+loadingOpportunities(rows,stats,names)+manager;
 }
