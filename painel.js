@@ -50,7 +50,7 @@ let charts=[],lastCaseRows=[];
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
 const opt={signal:controller.signal};
-const nav=()=>location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
+const nav=()=>location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
 const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${current===k}">${l}</button>`).join('')}</div>`;
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
@@ -783,6 +783,43 @@ function loadingOpportunities(rows,stats,names){
  table(['Etapa','Limite P90','Apontamentos acima','Horas recuperáveis','Queda na média','Campo simulado'],opportunities.map(o=>[o.label,min(o.cut),f(o.n,0),precise(o.hours)+' h',precise(o.gain)+' min',precise(stats.total===null||o.gain===null?null:stats.total-o.gain)+' min'])));
 }
 
+state.patioRule='min';
+state.patioLocal='';
+function patioAnalysis(){
+ const byDay=new Map();
+ for(const source of Repositorio.sources.filter(s=>s.kind==='patio')){
+  for(const row of source.rows)byDay.set(JSON.stringify([row[1],row[0]]),row);
+ }
+ const sites=[...group([...byDay.values()],r=>r[1])].sort(([a],[b])=>a.localeCompare(b,'pt-BR'));
+ const names=['Pátio','Pesagem','Fila de entrada','Fila crítica','Fila de saída'];
+ const header=heading('Extrato Pátio','Tempos diários em minutos','');
+ const manager='<details class="panel"'+(sites.length?'':' open')+'><summary>Gerenciar planilhas de pátio</summary>'+Gerencia.html('patio')+'</details>';
+ if(!sites.length)return header+manager;
+ const selectors='<div class="filters">'+select('patioLocal','Local',state.patioLocal,[['','Todos'],...sites.map(([name])=>[name,name])])+select('patioRule','Referência por etapa',state.patioRule,[['min','Menor tempo observado'],['trim','Excluir os 20% melhores dias']])+'</div>';
+ const summary=[],reports=[];
+ const total=r=>r.slice(2).reduce((s,v)=>s+(v??0),0);
+ for(const [name,list] of sites){
+  if(state.patioLocal&&state.patioLocal!==name)continue;
+  const days=list.slice().sort((a,b)=>a[0].localeCompare(b[0]));
+  const best=names.map((_,i)=>{
+   const eligible=days.filter(r=>r[i+2]!=null).sort((a,b)=>a[i+2]-b[i+2]||a[0].localeCompare(b[0]));
+   return eligible[state.patioRule==='trim'?Math.floor(eligible.length/5):0];
+  });
+  const targets=best.map((r,i)=>r?.[i+2]??null);
+  const target=targets.reduce((s,v)=>s+(v??0),0);
+  summary.push([text(name),days.length,...targets.map(precise),precise(target)]);
+  const detail=days.map(r=>[r[0].split('-').reverse().join('/'),...names.map((_,i)=>best[i]===r?'<strong style="background:#c5efd1;color:#10492a;padding:3px 7px;border-radius:4px">'+precise(r[i+2])+'</strong>':precise(r[i+2])),precise(total(r))]);
+  const totals=days.map(total);
+  const scenarios=Array.from({length:19},(_,i)=>{
+   const p=95-5*i,limit=percentile(totals,p/100),kept=totals.filter(v=>v<=limit),removed=days.length-kept.length;
+   return ['P'+p,precise(limit),kept.length,removed,precise(100*removed/days.length)+'%',precise(mean(kept))];
+  });
+  reports.push(panel(text(name)+' · tempos por dia','Verde indica o dia de referência de cada etapa. Em caso de empate, aparece a primeira data.',table(['Data',...names,'Total diário'],detail))+
+   panel(text(name)+' · simulação por percentil','Média dos totais diários até o corte, incluindo empates.',table(['Percentil','Corte (min)','Dias considerados','Dias excluídos','% excluído','Tempo médio (min)'],scenarios)));
+ }
+ return header+selectors+panel('Melhor tempo por pátio','Referência composta pelas melhores etapas, que podem ocorrer em datas diferentes. O total diário soma C a G. Campos vazios aparecem como traço e ficam fora da escolha do melhor tempo.',table(['Local','Dias',...names,'Referência (min)'],summary))+reports.join('')+manager;
+}
+
 function loadingAnalysis(){
  const sources=Repositorio.sources.filter(s=>s.kind==='loading');
  const byTrip=new Map();
@@ -832,7 +869,7 @@ function loadingAnalysis(){
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- for(const key of ['postos','ciclo','cadastro','analises']){
+ for(const key of ['postos','ciclo','cadastro','analises','patio']){
   const a=document.getElementById('nav-'+key);
   if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
@@ -841,7 +878,7 @@ function render(focusSearch=false,caret=null){
   link.toggleAttribute('data-current',current);
   if(current){link.closest('details').open=true;document.getElementById('nav-ciclo').parentElement.open=true;}
  }
- const report=mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+ const report=mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
  const activeTab=mode==='ciclo'?tabsCycle.find(([id])=>id===state.cycleTab):mode==='postos'?fuelSub.find(([id])=>id===state.fuelTab):null;
  main.innerHTML=report.replace('</header>',
   '<button class="print-button" data-print-report="1">Imprimir</button></header>')+

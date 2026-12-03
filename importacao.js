@@ -82,7 +82,9 @@ const Fonte=(()=>{
    const rows=[];
    for(const line of sheet.matchAll(rowPattern)){
     const cells=parseCells(line[1],strings);
-    if(!found){if(kind==='loading'){
+    if(!found){if(kind==='patio'){
+     const names=cells.map(key);layout=['local','date','patio','pesagem','fila de entrada','fila critica','fila de saida'].map(k=>names.findIndex(n=>n===k||(k==='date'&&n==='data')));found=layout.every(i=>i>=0);
+    }else if(kind==='loading'){
      const names=cells.map(key);layout=['inicio fila','fila min','carga min','amarracao min','tempo campo min','grua realizada','inicio viagem','id klaze'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);layout.push(names.indexOf('grua programada'));
     }else if(kind==='fence'){
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
@@ -97,6 +99,13 @@ const Fonte=(()=>{
     if(kind==='trucks'){
      const [prefix,operator]=layout.map(i=>val(cells[i]));
      if(prefix && (operator||prefix.toUpperCase().startsWith('TLD')))rows.push([prefix,prefix.toUpperCase().startsWith('TLD')?'TLD':operator]);
+     continue;
+    }
+    if(kind==='patio'){
+     const [local,when,...values]=layout.map(i=>cells[i]);
+     const stamp=date(when,mac),times=values.map(num);
+     if(has(local)&&key(local)!=='total'&&stamp&&times.some(Number.isFinite))rows.push([day(stamp),val(local),...times]);
+     else skipped++;
      continue;
     }
     if(kind==='loading'){
@@ -123,6 +132,7 @@ const Fonte=(()=>{
     return make(kind,file.name,rows,skipped);
    }
   }
+  if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
   if(kind==='trucks')throw Error('Cabeçalhos esperados: Id da Frota e Operador.');
