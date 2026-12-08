@@ -46,7 +46,7 @@ const group=(rows,key)=>{
 const timeHM=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0');
 const state={fuelTab:location.hash==='#postos/importacao'?'importacao':'visao',cycleTab:location.hash==='#ciclo/importacao'?'importacao':'visao',station:'all',basis:'all',scScope:'all',rank:'modal',loadRank:'meso',dropRank:'modal',quality:'all',page:1,
  outliers:'excluir',campoDia:cycleMax,postoDia:'',query:'',sort:'avg',up:false,modal:'',meso:'',bloco:'',grua:'',destino:'',inicio:cycleMin,fim:cycleMax};
-let charts=[],lastCaseRows=[];
+let charts=[],lastCaseRows=[],exportingReport=false;
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
 const opt={signal:controller.signal};
@@ -61,6 +61,7 @@ const heading=(title,sub,period)=>`<header class="top"><div><h1>${title}</h1><p 
 const note=s=>`<p class="note">${s}</p>`;
 const footer=(s,content)=>`<footer class="sources"><details><summary>Fonte e critérios</summary>${content}</details><p>${s}</p></footer>`;
 const pageRows=(rows,count=20)=>{
+ if(exportingReport)return [rows,''];
  const pages=Math.max(1,Math.ceil(rows.length/count)),curr=Math.min(state.page,pages);
  return [rows.slice((curr-1)*count,curr*count),`<div class="pagination"><button data-page="${curr-1}" ${curr<=1?'disabled':''}>Anterior</button><span>${f(curr,0)} de ${f(pages,0)} · ${f(rows.length,0)} registros</span><button data-page="${curr+1}" ${curr>=pages?'disabled':''}>Próxima</button></div>`];
 };
@@ -916,7 +917,7 @@ try{
  const saved=JSON.parse(localStorage.getItem(scheduleStorage)||'[]');
  if(Array.isArray(saved))scheduleRows=saved;
 }catch{}
-const scheduleFilters={},scheduleTableFilters={};
+const scheduleFilters={},scheduleTableFilters={},adherenceFilters={};
 let scheduleFeedback='',scheduleBusy=false;
 async function loadSchedule(input){
  const file=input.files?.[0];
@@ -938,7 +939,7 @@ async function loadSchedule(input){
 }
 function scheduleReport(){
  const upload=panel('Importar agendamento','Selecione um XLSX com a aba Detalhe. O histórico fica neste navegador e reimportações atualizam a mesma janela, grua e frota.',
-  '<input type="file" accept=".xlsx,.xlsm" data-schedule-file aria-label="Planilha de agendamento"><p id="schedule-status" class="note" role="status">'+text(scheduleFeedback)+'</p>');
+  '<input type="file" accept=".xlsx,.xlsm" data-schedule-file aria-label="Planilha de agendamento"><p id="schedule-status" class="note" role="status">'+text(scheduleFeedback)+'</p>').replace('class="panel"','class="panel report-private"');
  const header=heading('Agendamento','Aderência à janela de chegada no campo','');
  if(!scheduleRows.length)return header+upload;
  const diff=(actual,planned)=>actual&&planned?(Date.parse(actual+'Z')-Date.parse(planned+'Z'))/60000:null;
@@ -978,8 +979,10 @@ function scheduleReport(){
  const pct=(n,d)=>d?f(n/d*100)+'%':'—';
  const shortCount=(n,label)=>f(n,0)+' '+label;
  const summary='<div class="schedule-summary">'+kpis([
-  ['Agendamentos',f(scoped.length,0),shortCount(scoped.length-arrivals.length,'sem chegada')],
-  ['Aderência de chegada',pct(ontime.length,arrivals.length),shortCount(ontime.length,'no prazo • ')+shortCount(early.length-earlyCritical,'antecipadas • ')+shortCount(earlyCritical,'antecipações críticas')],
+  ['Nº de agendamentos',f(scoped.length,0),shortCount(scoped.length-arrivals.length,'sem chegada')],
+  ['Aderência à chegada',pct(ontime.length,arrivals.length),shortCount(ontime.length,'no prazo')],
+  ['Aderência + desvio moderado',pct(arrivals.length-lateCritical-earlyCritical,arrivals.length),shortCount(early.length-earlyCritical,'antecipadas • ')+shortCount(late.length-lateCritical,'atrasadas')],
+  ['Desvios críticos',pct(lateCritical+earlyCritical,arrivals.length),shortCount(earlyCritical,'antecipações • ')+shortCount(lateCritical,'atrasos')],
   ['Chegadas atrasadas',f(late.length,0),shortCount(late.length-lateCritical,'atrasos • ')+shortCount(lateCritical,'atrasos críticos')+' • Média '+min(mean(late.map(x=>x.late)))],
   ['Saídas atrasadas',f(leftLate.length,0),shortCount(out[3],'atrasos • ')+shortCount(out[4],'críticos • ')+shortCount(out[0],'no prazo • ')+
     shortCount(out[1],'antecipadas • ')+shortCount(out[2],'antecipações críticas • ')+shortCount(out[5],'sem dados')+' • Média '+min(mean(leftLate.map(x=>x.departure)))],
@@ -1130,8 +1133,10 @@ async function manageAdherence(action,value){
      try{
       const source=await Fonte.spreadsheet(kind,file);
       const index=working.findIndex(s=>s.id===source.id&&s.kind===kind);
-      if(index>=0&&!working[index].archived){duplicates++;continue;}
-      if(index>=0)working[index]={...working[index],archived:false};
+      const previous=index>=0?working[index]:null;
+      const enriched=previous&&source.rows[0]?.length>previous.rows[0]?.length;
+      if(previous&&!previous.archived&&!enriched){duplicates++;continue;}
+      if(previous)working[index]={...(enriched?source:previous),archived:false};
       else working.push(source);
       added.push(source.name);
      }catch(e){failed.push(file.name+': '+e.message);}
@@ -1150,7 +1155,7 @@ async function manageAdherence(action,value){
    }
   }
  }catch(error){adherenceFeedback=error.message;}
- finally{adherenceBusy=false;if(nav()==='tempo'&&tempoRoute()==='aderencia')render();}
+ finally{adherenceBusy=false;if(nav()==='tempo'&&['aderencia','importacao'].includes(tempoRoute()))render();}
 }
 function adherenceManager(){
  const upload=(kind,label)=>`<label>${label}<input type="file" multiple data-adherence-file="${kind}" accept="${kind==='max-integracao'?'.csv,.xlsx,.xlsm':'.xlsx,.xlsm'}" ${adherenceBusy?'disabled':''}></label>`;
@@ -1159,7 +1164,7 @@ function adherenceManager(){
   f(s.count??s.rows.length,0),s.archived?'Excluída':'Ativa',
   `<button type="button" data-adherence-action="${s.archived?'restore':'archive'}" data-adherence-id="${text(s.kind+':'+s.id)}" ${adherenceBusy?'disabled':''}>${s.archived?'Restaurar':'Excluir'}</button>`
  ]));
- return panel('Gerenciar importações','Cada arquivo é salvo ao importar. Leve o código para conectar outro aparelho à mesma coleção.',
+ return panel('Bases da Aderência','A KLAZE define as viagens e os filtros. O log de integração MAX informa os envios, os retornos e os erros. Cada arquivo é salvo ao importar. Reimporte a KLAZE se a coleção tiver arquivos antigos sem talhão, prefixo ou grua programada.',
   `<div class="filters">${upload('klaze-integracao','Importar KLAZE')}${upload('max-integracao','Importar log MAX')}</div>`+files+
   `<div class="filters"><label>Código da coleção<input id="adherence-code" value="${text(adherenceCode)}" autocomplete="off" spellcheck="false"></label>
    <button type="button" data-adherence-action="open" ${adherenceBusy?'disabled':''}>Conectar coleção</button></div>
@@ -1170,13 +1175,32 @@ function adherenceReport(){
  const active=adherenceCatalog.filter(s=>!s.archived);
  const sources=kind=>active.filter(s=>s.kind===kind);
  const klaze=sources('klaze-integracao'), max=sources('max-integracao');
- const manager=adherenceManager();
- const report=TempoCiclo.integration(klaze.flatMap(s=>s.rows),max.flatMap(s=>s.rows));
+ const maxRows=max.flatMap(s=>s.rows);
+ const ids=new Map();
+ const idKey=id=>String(id??'').trim().toLowerCase();
+ for(const [,id,,,talhao,prefixo] of maxRows){
+  const key=idKey(id), prior=ids.get(key)??[];
+  ids.set(key,[talhao??prior[0],prefixo??prior[1]]);
+ }
+ const rows=klaze.flatMap(s=>s.rows).map(([date,id,talhao,prefixo,grua])=>{
+  const [maxTalhao,maxPrefixo]=ids.get(idKey(id))??[];
+  return [date,id,talhao??maxTalhao,prefixo??maxPrefixo,grua];
+ });
+ const defs=[[2,'Talhão','talhao'],[3,'Prefixo','prefixo'],[4,'Grua programada','grua']];
+ const input=(key,label,type)=>`<label>${label}<input type="${type}" data-change="aderencia-${key}" value="${text(adherenceFilters[key])}"></label>`;
+ const controls='<div class="filters">'+input('inicio','Início','date')+input('fim','Fim','date')+input('id','ID viagem','search')+
+  defs.map(([i,label,key])=>{
+   const options=[...new Set([...rows.map(r=>r[i]),adherenceFilters[key]].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+   return select('aderencia-'+key,label,adherenceFilters[key]??'',[['','Todos'],...options.map(v=>[v,v])]);
+  }).join('')+'<button type="button" data-adherence-clear>Limpar filtros</button></div>';
+ const scoped=rows.filter(r=>(!adherenceFilters.inicio||r[0]>=adherenceFilters.inicio)&&(!adherenceFilters.fim||r[0]<=adherenceFilters.fim)&&
+  (!adherenceFilters.id||idKey(r[1]).includes(idKey(adherenceFilters.id)))&&defs.every(([i,,key])=>!adherenceFilters[key]||r[i]===adherenceFilters[key]));
+ const report=TempoCiclo.integration(scoped,maxRows);
  const total=report.daily.reduce((a,[,rows])=>a.map((v,i)=>v+rows[i]),[0,0,0]);
  const all=total.reduce((a,b)=>a+b,0);
  const cards=kpis([['Aderência acumulada',all&&max.length?f(100*total[0]/all)+'%':'—'],['Total de viagens KLAZE',f(all,0)],
   ['Viagens integradas',max.length?f(total[0],0):'—'],['Viagens com erro',max.length?f(total[1],0):'—'],['Viagens não enviadas',max.length?f(total[2],0):'—']]);
- if(!klaze.length||!max.length)return header+cards+note('Importe uma base KLAZE e um log MAX para calcular o relatório.')+manager;
+ if(!klaze.length||!max.length)return header+controls+cards+'<p class="report-private">Selecione a KLAZE e o log de integração em <a href="#tempo/importacao">Importação MAX</a>.</p>';
  const colors=['#18805d','#c97035','#75869b'];
  const labels=['Viagens integradas','Viagens com erro','Viagens não enviadas'];
  const add=(a,b)=>a.map((v,i)=>v+b[i]);
@@ -1207,12 +1231,12 @@ function adherenceReport(){
   f(invalid.reduce((a,[,n])=>a+n,0),0)+' viagens no recorte.',
   invalid.length?rankBars(invalid.map(([label,m])=>({label,m})),'m',v=>f(v,0)):note('Nenhum erro dessa categoria no recorte.'));
  const tableRows=timeline.map(([day,r,acc])=>[dateBr(day),f(count(r),0),...r.map(v=>f(v,0)),f(rate(r)*100)+'%',f(rate(acc)*100)+'%']);
- return header+cards+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
+ return header+controls+cards+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
   '<div class="cycle-periods paired">'+panel('Motivos da não integração','Inclui viagens com erro e viagens sem envio à MAX.',pie)+
   invalidTalhao+'</div>'+
   panel('Detalhamento de dados inválidos ou obrigatórios','Mensagens da MAX agrupadas por tipo de problema.',
    table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+
-  panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows))+manager;
+  panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows));
 }
 async function loadAdherence(input){
  const file=input.files?.[0];
@@ -1232,6 +1256,9 @@ async function loadAdherence(input){
  }
 }
 
+function tempoImportPrompt(){
+ return '<p class="report-private">Carregue o extrato de tempos em <a href="#tempo/importacao">Importação MAX</a>.</p>';
+}
 function localMaxPicker(){
  return panel('Base MAX neste navegador','Selecione a planilha de despacho para consultar os relatórios nesta sessão.',
   '<input type="file" data-adherence-file="tempo" accept=".xlsx,.xlsm" aria-label="Selecionar planilha MAX"><p class="note" id="adherence-status" role="status">'+
@@ -1239,7 +1266,7 @@ function localMaxPicker(){
 }
 function truckReport(rows,operatorFor){
  const header=heading('Por Caminhão','Horas a serviço e sem serviço registrado','');
- if(!rows.length)return header+localMaxPicker();
+ if(!rows.length)return header+tempoImportPrompt();
  let first='',last='';
  for(const r of rows)for(const value of [r[0],r[6]?.slice(0,10),r[7]?.slice(0,10)]){
   if(!value)continue;
@@ -1268,7 +1295,7 @@ function truckReport(rows,operatorFor){
 function tempoOperationalDay(rows,route){
  const isLoad=route==='carga', step=isLoad?2:4;
  const header=heading(isLoad?'Carregamento Diário':'Descarga Diário',isLoad?'Indicadores diários de campo e carregamento':'Indicadores diários do destino e da descarga','');
- if(!rows.length)return header+localMaxPicker();
+ if(!rows.length)return header+tempoImportPrompt();
  const filters=tempoDayFilters[route];
  const matching=rows.filter(r=>r[4]===step);
  const earliest=list=>list.reduce((a,r)=>r[6]&&(!a||r[6]<a)?r[6]:a,'');
@@ -1332,8 +1359,10 @@ function tempoReport(){
  if(route==='caminhao')return truckReport(tempoRows,operatorFor);
  if(route==='carga'||route==='descarga')return tempoOperationalDay(tempoRows,route);
  const header=heading('Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Planilhas de tempo logístico da aba MAX':'Indicadores de tempo logístico por dia','');
- if(route==='importacao')return header+localMaxPicker()+Gerencia.html('tempo');
- if(!tempoRows.length)return header+localMaxPicker();
+ if(route==='importacao')return header+'<div class="report-private">'+
+  panel('Bases de Tempo de Ciclo','Use o extrato de tempos da MAX para Visão diária, Por viagem, Por Caminhão, Carregamento Diário e Descarga Diário.',
+   localMaxPicker()+Gerencia.html('tempo'))+adherenceManager()+'</div>';
+ if(!tempoRows.length)return header+tempoImportPrompt();
  const all=TempoCiclo.trips(tempoRows,{},operatorFor);
  const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
  const knownFlags={outlier:['Sim','Não'],id:['Com ID','Sem ID'],queue:['Com Fila Crítica','Sem Fila Crítica']};
@@ -1388,10 +1417,55 @@ function tempoReport(){
   panel('Tempo por tipo de operação','Média dos apontamentos por dia e operação, em minutos.',table(['Dia','Etapa','Operação','Apontamentos','Média (min)'],ops));
 }
 
+const reportFor=mode=>mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+function exportReportHtml(){
+ const previousCharts=charts, previousCases=lastCaseRows;
+ const snapshot=document.createElement('main');
+ snapshot.className='report-snapshot';
+ Object.assign(snapshot.style,{position:'absolute',left:'-100000px',top:'0',width:Math.max(1024,main.clientWidth)+'px'});
+ try{
+  exportingReport=true;charts=[];
+  snapshot.innerHTML=reportFor(nav());
+  snapshot.querySelectorAll('.report-private, details:has(.report-private), .filters, .pagination, .tabs, input, select, textarea, form, script, iframe, object, embed')
+   .forEach(node=>node.remove());
+  document.body.append(snapshot);
+  for(const canvas of snapshot.querySelectorAll('canvas[data-chart]')){
+   const paint=charts[Number(canvas.dataset.chart)];
+   if(!paint){canvas.remove();continue;}
+   paint(canvas);
+   const img=document.createElement('img');
+   img.src=canvas.toDataURL('image/png');
+   img.alt=canvas.getAttribute('aria-label')??'Gráfico';
+   img.className=canvas.className;
+   img.style.cssText='display:block;width:100%;height:auto;object-fit:contain';
+   canvas.replaceWith(img);
+  }
+  snapshot.querySelectorAll('button').forEach(button=>button.replaceWith(document.createTextNode(button.textContent??'')));
+  snapshot.querySelectorAll('a').forEach(link=>link.removeAttribute('href'));
+  snapshot.querySelectorAll('*').forEach(node=>{
+   for(const attr of Array.from(node.attributes))if(/^on/i.test(attr.name))node.removeAttribute(attr.name);
+  });
+  const title=snapshot.querySelector('h1')?.textContent??'Torre Indicadores';
+  const styles=[...document.querySelectorAll('head style')].map(el=>el.textContent).join('\n');
+  snapshot.removeAttribute('style');
+  const content='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
+   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'+
+   '<title>'+text(title)+'</title><style>'+styles+'</style></head><body>'+snapshot.outerHTML+'</body></html>';
+  const url=URL.createObjectURL(new Blob([content],{type:'text/html;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=title.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'.html';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }finally{
+  snapshot.remove();exportingReport=false;charts=previousCharts;lastCaseRows=previousCases;
+ }
+}
+
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- if(mode==='tempo'&&tempoRoute()==='aderencia'&&adherenceCode&&!adherenceAutoload){
+ if(mode==='tempo'&&['aderencia','importacao'].includes(tempoRoute())&&adherenceCode&&!adherenceAutoload){
   adherenceAutoload=true;
   queueMicrotask(()=>{if(!adherenceBusy)manageAdherence('open',adherenceCode);});
  }
@@ -1406,10 +1480,10 @@ function render(focusSearch=false,caret=null){
   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   if(current){link.closest('details').open=true;document.getElementById('nav-'+mode).parentElement.open=true;}
  }
- const report=mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+ const report=reportFor(mode);
  const activeTab=mode==='ciclo'?tabsCycle.find(([id])=>id===state.cycleTab):mode==='postos'?fuelSub.find(([id])=>id===state.fuelTab):null;
  main.innerHTML=report.replace('</header>',
-  '<button class="print-button" data-print-report="1">Imprimir</button></header>')+
+  '<div class="report-actions"><button class="print-button" data-print-report="1">Imprimir</button><button class="print-button" data-export-html="1">Gerar HTML</button></div></header>')+
   '<span class="print-tab">'+text(activeTab?.[1]||'')+'</span>';
  if(focusSearch){
   const input=main.querySelector('[data-search]');
@@ -1423,9 +1497,11 @@ main.addEventListener('click',e=>{
  const target=e.target.closest('button');
  if(!target)return;
  const d=target.dataset;
+ if(d.adherenceClear!=null){for(const key of Object.keys(adherenceFilters))delete adherenceFilters[key];render();return;}
  if(d.adherenceAction){manageAdherence(d.adherenceAction,d.adherenceId);return;}
  if(d.tempoReset!=null){tempoFilters={required:[],method:'trip'};state.page=1;render();return;}
  if(d.printReport){window.print();return;}
+ if(d.exportHtml){exportReportHtml();return;}
  if(d.goal){saveGoal(target);return;}
  if(d.agenda){selectedCrane=d.agenda;const active=nav()==='tempo'?tempoAgenda:null;openDetail('Agenda da grua '+d.agenda,active?agenda(active.rows,active.day,true):agenda(tripFilter()),true);return;}
  if(d.fraction){
@@ -1463,6 +1539,10 @@ main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
+ if(k?.startsWith('aderencia-')){
+  adherenceFilters[k.slice('aderencia-'.length)]=e.target.value;
+  render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
+ }
  if(k?.startsWith('agenda-table-')){
   scheduleTableFilters[k.slice('agenda-table-'.length)]=e.target.value;
   state.page=1;render();main.querySelector('[data-change="'+k+'"]')?.focus();return;

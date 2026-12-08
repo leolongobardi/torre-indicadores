@@ -72,7 +72,7 @@ const Fonte=(()=>{
   const names=cells.map(v=>key(v).replace(/ /g,''));
   const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
   return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
-   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data'])];
+   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data']),find(['bodyprefixoveiculo','prefixoveiculo','prefixo'])];
  };
  const validLogColumns=cols=>cols.slice(0,3).every(i=>i>=0);
  const csvSeparators=[',',';','\t','|'];
@@ -122,8 +122,8 @@ const Fonte=(()=>{
   let skipped=0;
   for(const row of data){
    if(!row.some(has))continue;
-   const [id,success,message,talhao,stamp]=cols.map(i=>row[i]);
-   if(val(id))rows.push([day(date(val(stamp))),val(id),key(success),val(message),val(talhao)]);else skipped++;
+   const [id,success,message,talhao,stamp,prefixo]=cols.map(i=>row[i]);
+   if(val(id))rows.push([day(date(val(stamp))),val(id),key(success),val(message),val(talhao),val(prefixo)]);else skipped++;
   }
   if(!rows.length)throw Error('O CSV da MAX não tem linhas com dispatchId.');
   return make('max-integracao',file.name,rows,skipped);
@@ -197,8 +197,8 @@ const Fonte=(()=>{
      const names=cells.map(key);
      const find=aliases=>names.findIndex(n=>aliases.includes(n));
      const id=find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']);
-     layout=kind==='klaze-integracao'?[find(['data','dia']),id]:logColumns(cells);
-     found=kind==='max-integracao'?validLogColumns(layout):layout.every(i=>i>=0);
+     layout=kind==='klaze-integracao'?[find(['data','dia']),id,find(['talhao']),find(['prefixo','frota','prefixo veiculo','prefixo do veiculo']),find(['grua programada','grua planejada','grua prevista'])]:logColumns(cells);
+     found=kind==='max-integracao'?validLogColumns(layout):layout.slice(0,2).every(i=>i>=0);
     }else if(kind==='tempo'){
      const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
      layout.push(...['modal','meso','bloco','destino'].map(k=>names.indexOf(k)));
@@ -222,14 +222,14 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='klaze-integracao'){
-     const [when,id]=layout.map(i=>cells[i]);
+     const [when,id,talhao,prefixo,grua]=layout.map(i=>cells[i]);
      const stamp=date(when,mac);
-     if(stamp&&val(id))rows.push([day(stamp),val(id)]);else skipped++;
+     if(stamp&&val(id))rows.push([day(stamp),val(id),val(talhao),val(prefixo),val(grua)]);else skipped++;
      continue;
     }
     if(kind==='max-integracao'){
-     const [id,success,message,talhao,stamp]=layout.map(i=>cells[i]);
-     if(val(id))rows.push([day(date(stamp,mac)),val(id),key(success),val(message),val(talhao)]);else skipped++;
+     const [id,success,message,talhao,stamp,prefixo]=layout.map(i=>cells[i]);
+     if(val(id))rows.push([day(date(stamp,mac)),val(id),key(success),val(message),val(talhao),val(prefixo)]);else skipped++;
      continue;
     }
     if(kind==='tempo'){
@@ -288,7 +288,8 @@ const Fonte=(()=>{
    'Não encontrei os cabeçalhos da base de ciclo (ID Viagem, Tempo Logístico e Tempo Decorrido).');
  }
  async function make(kind,name,rows,skipped=0){
-  const raw=new TextEncoder().encode(JSON.stringify(rows));
+  const identity=kind==='klaze-integracao'?rows.map(r=>r.slice(0,2)):kind==='max-integracao'?rows.map(r=>r.slice(0,5)):rows;
+  const raw=new TextEncoder().encode(JSON.stringify(identity));
   const digest=await crypto.subtle.digest('SHA-256',raw);
   const id=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
   let start=null,end=null;
