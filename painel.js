@@ -984,47 +984,54 @@ function tempoOperationalDay(rows,route){
  const matching=rows.filter(r=>r[4]===step);
  const earliest=list=>list.reduce((a,r)=>r[6]&&(!a||r[6]<a)?r[6]:a,'');
  const groups=TempoCiclo.group(matching,(r)=>r[1]??r);
- const dates=[...new Set([...groups.values()].map(list=>earliest(list).slice(0,10)).filter(Boolean))].sort();
+ const operationDay=list=>earliest(list).slice(0,10)||(isLoad?list.map(r=>r[0]).filter(Boolean).sort()[0]:'');
+ const datedIds=isLoad?rows.filter(r=>r[1]):[];
+ const dates=[...new Set([...groups.values()].map(operationDay).concat(datedIds.map(r=>r[0])).filter(Boolean))].sort();
  if(!dates.length)return header+note('A MAX não tem horários válidos para esta etapa.');
  const day=dates.includes(filters.day)?filters.day:dates.at(-1), normalized=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
  const partNames=['fila de carga','fila critica de carga','carregamento','amarracao de carga'];
  const sumValid=list=>list.some(r=>Number.isFinite(r[8]))?sum(list,8):null;
- const adapted=[];
- let noArrival=0, differentDay=0, arrivals=0;
+ const adapted=[], candidates=new Map();
  for(const list of groups.values()){
-  const arrival=earliest(list);
-  if(arrival.slice(0,10)!==day){
-   const onDay=list.filter(r=>r[0]===day).length;
-   if(arrival)differentDay+=onDay;else noArrival+=onDay;
-   continue;
-  }
-  arrivals+=list.length;
-  const first=list[0], load=list.filter(r=>normalized(r[5])==='carregamento');
+  if(operationDay(list)!==day)continue;
+  const arrival=earliest(list), first=list[0], load=list.filter(r=>normalized(r[5])==='carregamento');
   const crane=load.find(r=>r[2])?.[2]??list.find(r=>r[2])?.[2]??'Sem grua';
+  const duration=sumValid(list);
+  if(isLoad){
+   if(!first[1])continue;
+   const reason=!arrival?'sem horário de chegada':duration===null||duration<0?'sem duração válida':'';
+   candidates.set(first[1],{crane,reason});
+   if(reason)continue;
+  }
   const dimensions=i=>list.find(r=>r[i])?.[i];
   const row=[];
   row[0]=day;row[1]=first[1]??'Sem ID';row[2]=dimensions(16)??'Sem modal';row[3]=dimensions(17)??'Sem mesorregião';
   row[4]=dimensions(18)??'Sem bloco';row[5]=crane;row[7]=dimensions(3)??'Sem prefixo';
-  row[11]=isLoad?sumValid(list):null;row[13]=isLoad?null:sumValid(list);
+  row[11]=isLoad?duration:null;row[13]=isLoad?null:duration;
   partNames.forEach((part,i)=>{row[14+i]=sumValid(list.filter(r=>normalized(r[5])===part));});
   row[18]=arrival;row[21]=load.map(r=>[r[6],r[7]]);row[22]=dimensions(19)??'Sem destino informado';row[23]=arrival;
   adapted.push(row);
  }
+ if(isLoad){
+  for(const r of datedIds){
+   if(r[0]!==day||candidates.has(r[1]))continue;
+   const field=groups.get(r[1]);
+   const crane=field?.find(line=>line[2]&&normalized(line[5])==='carregamento')?.[2]??field?.find(line=>line[2])?.[2]??r[2];
+   candidates.set(r[1],{crane:crane??'Sem grua',reason:field?'sem chegada de campo no dia':'sem dados de campo no dia'});
+  }
+ }
  const dimension=isLoad?5:22;
- const values=[...new Set(adapted.map(r=>r[dimension]))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const values=[...new Set(isLoad?[...candidates.values()].map(r=>r.crane):adapted.map(r=>r[dimension]))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const options=[['','Todos'],...[...new Set([...values,...(filters.dimension?[filters.dimension]:[])])].map(v=>[v,v])];
  const chosen=adapted.filter(r=>!filters.dimension||r[dimension]===filters.dimension);
  tempoAgenda=isLoad?{rows:chosen,day}:null;
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,dates.map(d=>[d,dateBr(d)]))+
   select('tempo-operation-dimension',isLoad?'Grua':'Destino',filters.dimension??'',options)+'</div>';
  if(!isLoad)return header+controls+dropDay(chosen,false);
- const otherStages=rows.filter(r=>r[0]===day&&r[4]!==step).length;
- const grouped=arrivals-adapted.length, filtered=adapted.length-chosen.length;
- const excluded=otherStages+differentDay+noArrival+grouped+filtered;
- const reasons=[[otherStages,'outras etapas'],[differentDay,'chegada em outro dia'],[noArrival,'sem horário de chegada'],
-  [grouped,'consolidados por viagem'],[filtered,'fora da grua selecionada']]
-  .filter(([n])=>n).map(([n,label])=>f(n,0)+' '+label);
- const audit=[['Total de registros',f(excluded+chosen.length,0)],['Total de registros excluídos',f(excluded,0),reasons.join(' · ')]];
+ const scoped=[...candidates.values()].filter(r=>!filters.dimension||r.crane===filters.dimension);
+ const exclusions=TempoCiclo.group(scoped.filter(r=>r.reason),r=>r.reason);
+ const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+reason);
+ const audit=[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
  return header+controls+fieldDay(chosen,day,[filters.dimension],audit);
 }
 function tempoReport(){
@@ -1084,7 +1091,7 @@ function tempoReport(){
   .sort(([,a],[,b])=>b.selectedIds-a.selectedIds);
  const monthly=[...TempoCiclo.group(trips,t=>t.day.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([d,rs])=>[d,summarize(rs)]);
  const capScale=Math.max(1,...[...monthly,...byDay].map(([,x])=>x.steps.reduce((a,v)=>a+(v??0),0)));
- const chartFor=(title,rows)=>panel(title,'Minutos médios por etapa no período filtrado.',stacked(rows.map(([d,x])=>[d.length===7?monthShort(d)+'/'+d.slice(2,4):iso(d),x.steps, f(x.selectedIds,0)+' viagens',false,x.selectedIds]),stageColors,true,capScale)+legend(tempoSteps.map((label,i)=>[stageColors[i],label])));
+ const chartFor=(title,rows)=>panel(title,'Minutos médios por etapa no período filtrado.',stacked(rows.map(([d,x])=>[d.length===7?monthShort(d)+'/'+d.slice(2,4):iso(d),x.steps]),stageColors,true,capScale)+legend(tempoSteps.map((label,i)=>[stageColors[i],label])));
  const periodCharts='<div class="cycle-periods paired">'+chartFor('Tempo de ciclo por mês',monthly)+chartFor('Tempo de ciclo por dia',byDay)+'</div>';
  return header+controls+caption+totals+periodCharts+panel('Tempo e distância por dia',methodNote+' Tempos em minutos. Δ KM exige distância registrada em T1 e T3 e KM esperado.',
   table(cols,[summaryRow('TOTAL',summary),...byDay.map(([d,s])=>summaryRow(dateBr(d),s))],'tempo-total'))+

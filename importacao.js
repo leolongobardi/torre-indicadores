@@ -69,11 +69,13 @@ const Fonte=(()=>{
   return indexes.every((i,j)=>key(r[i])===expected[j]);
  }
  const logColumns=cells=>{
-  const names=cells.map(key), find=aliases=>names.findIndex(n=>aliases.includes(n));
-  const dispatch=find(['dispatchid','dispatch id']);
-  return [dispatch>=0?dispatch:find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']),
-   find(['responsedata success','response data success']),find(['responsedata message','response data message'])];
+  const names=cells.map(v=>key(v).replace(/ /g,''));
+  const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
+  return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
+   find(['responsedatasuccess']),find(['responsedatamessage'])];
  };
+ const validLogColumns=cols=>cols.every(i=>i>=0);
+ const csvSeparators=[',',';','\t','|'];
  function readCsv(source,delimiter){
   const rows=[];
   let row=[],value='',quoted=false;
@@ -96,14 +98,26 @@ const Fonte=(()=>{
  }
  async function integrationCsv(file){
   const bytes=await file.arrayBuffer();
+  const prefix=new Uint8Array(bytes,0,Math.min(2,bytes.byteLength));
   let source;
-  try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
-  catch{source=new TextDecoder('windows-1252').decode(bytes);}
-  source=source.replace(/^\uFEFF/,'').replace(/^sep=[,;\t]\r?\n/i,'').trimStart();
-  const header=source.split(/\r?\n|\r/,1)[0];
-  const delimiter=[',',';','\t'].find(d=>logColumns(readCsv(header,d)[0]??[]).every(i=>i>=0));
-  if(!delimiter)throw Error('Confira os cabeçalhos dispatchId, responseData.success e responseData.message no CSV da MAX.');
-  const [head,...data]=readCsv(source,delimiter);
+  if(prefix[0]===255&&prefix[1]===254)source=new TextDecoder('utf-16le').decode(bytes);
+  else if(prefix[0]===254&&prefix[1]===255)source=new TextDecoder('utf-16be').decode(bytes);
+  else{
+   try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+   catch{source=new TextDecoder('windows-1252').decode(bytes);}
+  }
+  source=source.replace(/^\uFEFF/,'').replace(/^sep=[,;\t|]\r?\n/i,'').trimStart();
+  const firstLines=source.split(/\r\n|\n|\r/,20);
+  let delimiter,headerIndex=-1;
+  for(const [i,line] of firstLines.entries()){
+   delimiter=csvSeparators.find(d=>{
+    try{return validLogColumns(logColumns(readCsv(line,d)[0]??[]));}catch{return false;}
+   });
+   if(delimiter){headerIndex=i;break;}
+  }
+  if(!delimiter)throw Error('MAX CSV: não encontrei dispatchId, responseData.success e responseData.message no cabeçalho.');
+  const input=headerIndex?source.replace(new RegExp('^(?:[^\\r\\n]*(?:\\r\\n|\\n|\\r)){'+headerIndex+'}'),''):source;
+  const [head,...data]=readCsv(input,delimiter);
   const cols=logColumns(head),rows=[];
   let skipped=0;
   for(const row of data){
@@ -126,10 +140,19 @@ const Fonte=(()=>{
   for(const name of Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()){
    const sheet=await zip.file(name).async('string');
    const rowPattern=/<(?:[\w.-]+:)?row(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?row>/g;
-   let layout=null,dest=-1,found=false, scan=0, skipped=0;
+   let layout=null,dest=-1,found=false, scan=0, skipped=0, embeddedCsv=null;
    const rows=[];
    for(const line of sheet.matchAll(rowPattern)){
-    const cells=parseCells(line[1],strings);
+    let cells=parseCells(line[1],strings);
+    if(kind==='max-integracao'&&cells.filter(has).length===1){
+     const value=cells.find(has);
+     if(typeof value==='string'){
+      if(!found)embeddedCsv=csvSeparators.find(d=>{
+       try{return validLogColumns(logColumns(readCsv(value,d)[0]??[]));}catch{return false;}
+      })??null;
+      if(embeddedCsv)cells=readCsv(value,embeddedCsv)[0]??cells;
+     }
+    }
     if(!found){if(kind==='patio'){
      const names=cells.map(key);layout=['local','date','patio','pesagem','fila de entrada','fila critica','fila de saida'].map(k=>names.findIndex(n=>n===k||(k==='date'&&n==='data')));found=layout.every(i=>i>=0);
     }else if(kind==='loading'){
@@ -209,7 +232,7 @@ const Fonte=(()=>{
    }
   }
   if(kind==='klaze-integracao')throw Error('A base KLAZE precisa conter Data e ID Viagem.');
-  if(kind==='max-integracao')throw Error('A planilha selecionada precisa conter ID, responseData.success e responseData.message. Exporte o log de integração da MAX.');
+  if(kind==='max-integracao')throw Error('MAX XLSX: não encontrei uma aba com dispatchId (ou ID Viagem), responseData.success e responseData.message. Se tiver o CSV original, selecione-o diretamente no campo Log de integração MAX.');
   if(kind==='tempo')throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
