@@ -68,9 +68,56 @@ const Fonte=(()=>{
   const expected=kind==='fuel'?fuelHeader:cycleHeader;
   return indexes.every((i,j)=>key(r[i])===expected[j]);
  }
+ const logColumns=cells=>{
+  const names=cells.map(key), find=aliases=>names.findIndex(n=>aliases.includes(n));
+  const dispatch=find(['dispatchid','dispatch id']);
+  return [dispatch>=0?dispatch:find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']),
+   find(['responsedata success','response data success']),find(['responsedata message','response data message'])];
+ };
+ function readCsv(source,delimiter){
+  const rows=[];
+  let row=[],value='',quoted=false;
+  for(let i=0;i<source.length;i++){
+   const ch=source[i];
+   if(quoted){
+    if(ch==='"'&&source[i+1]==='"'){value+='"';i++;}
+    else if(ch==='"')quoted=false;
+    else value+=ch;
+   }else if(ch==='"'&&!value)quoted=true;
+   else if(ch===delimiter){row.push(value);value='';}
+   else if(ch==='\n'||ch==='\r'){
+    if(ch==='\r'&&source[i+1]==='\n')i++;
+    rows.push([...row,value]);row=[];value='';
+   }else value+=ch;
+  }
+  if(quoted)throw Error('O CSV termina com um campo entre aspas sem fechamento.');
+  if(row.length||value)rows.push([...row,value]);
+  return rows;
+ }
+ async function integrationCsv(file){
+  const bytes=await file.arrayBuffer();
+  let source;
+  try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch{source=new TextDecoder('windows-1252').decode(bytes);}
+  source=source.replace(/^\uFEFF/,'').replace(/^sep=[,;\t]\r?\n/i,'').trimStart();
+  const header=source.split(/\r?\n|\r/,1)[0];
+  const delimiter=[',',';','\t'].find(d=>logColumns(readCsv(header,d)[0]??[]).every(i=>i>=0));
+  if(!delimiter)throw Error('Confira os cabeçalhos dispatchId, responseData.success e responseData.message no CSV da MAX.');
+  const [head,...data]=readCsv(source,delimiter);
+  const cols=logColumns(head),rows=[];
+  let skipped=0;
+  for(const row of data){
+   if(!row.some(has))continue;
+   const [id,success,message]=cols.map(i=>row[i]);
+   if(val(id))rows.push([null,val(id),key(success),val(message)]);else skipped++;
+  }
+  if(!rows.length)throw Error('O CSV da MAX não tem linhas com dispatchId.');
+  return make('max-integracao',file.name,rows,skipped);
+ }
  async function spreadsheet(kind,file){
-  if(!/\.(xlsx|xlsm)$/i.test(file.name))throw new Error('Selecione uma planilha .xlsx ou .xlsm.');
-  if(file.size>30_000_000)throw new Error('A planilha excede o limite de 30 MB.');
+  if(file.size>30_000_000)throw new Error('O arquivo excede o limite de 30 MB.');
+  if(kind==='max-integracao'&&/\.csv$/i.test(file.name))return integrationCsv(file);
+  if(!/\.(xlsx|xlsm)$/i.test(file.name))throw new Error(kind==='max-integracao'?'Selecione um arquivo .csv, .xlsx ou .xlsm.':'Selecione uma planilha .xlsx ou .xlsm.');
   const zip=await JSZip.loadAsync(new Uint8Array(await file.arrayBuffer()));
   const stringsXml=await zip.file('xl/sharedStrings.xml')?.async('string')||'';
   const strings=Array.from(stringsXml.matchAll(/<(?:[\w.-]+:)?si(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?si>/g),r=>texts(r[1]));
@@ -95,7 +142,7 @@ const Fonte=(()=>{
      const names=cells.map(key);
      const find=aliases=>names.findIndex(n=>aliases.includes(n));
      const id=find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']);
-     layout=kind==='klaze-integracao'?[find(['data','dia']),id]:[id,find(['responsedata success','response data success']),find(['responsedata message','response data message'])];
+     layout=kind==='klaze-integracao'?[find(['data','dia']),id]:logColumns(cells);
      found=layout.every(i=>i>=0);
     }else if(kind==='tempo'){
      const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);

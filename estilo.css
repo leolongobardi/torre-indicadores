@@ -158,3 +158,6 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .integration-pie{display:grid;grid-template-columns:minmax(115px,190px) minmax(0,1fr);gap:24px;align-items:center}
 .integration-pie>[role=img]{aspect-ratio:1;border-radius:50%}
 @media(max-width:650px){.integration-pie{grid-template-columns:1fr}.integration-pie>[role=img]{width:145px;margin:auto}}
+.field-report .kpis{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
+.field-report .kpi{padding:10px 9px}
+.field-report .kpi strong{font-size:clamp(18px,2vw,27px)}
