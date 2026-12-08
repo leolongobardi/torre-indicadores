@@ -121,49 +121,43 @@ const TempoCiclo=(()=>{
    return {prefix,service,without:service===null?null:1440-service,invalid};
   }).sort((a,b)=>a.prefix.localeCompare(b.prefix,'pt-BR',{numeric:true}));
  }
- function adherence(transport,maxRows,bridge=[]){
-  const receiptKey=(receipt,prefix,destination)=>{
-   const raw=String(receipt??'').trim().toUpperCase();
-   const compound=raw.match(/^([A-Z0-9]+)-(\d+)$/);
-   const number=compound?.[2]??raw;
-   const site=compound?.[1]??String(destination??'').trim().toUpperCase();
-   const truck=String(prefix??'').trim().toUpperCase().replace(/[\s-]/g,'');
-   return /^[0-9]+$/.test(number)&&truck?JSON.stringify([site,number.replace(/^0+(?=\d)/,''),truck]):null;
-  };
-  const crosswalk=new Map();
-  for(const [,id,prefix,receipt] of bridge){
-   const key=receiptKey(receipt,prefix);
-   if(!key)continue;
-   if(!crosswalk.has(key))crosswalk.set(key,new Set());
-   crosswalk.get(key).add(String(id).trim().toLowerCase());
-  }
-  const ids=new Map();
-  const normalized=id=>String(id??'').trim().toLowerCase();
-  for(const row of maxRows){
-   const id=normalized(row[1]);
-   if(!id)continue;
-   const bit=steps.includes(row[4])?1<<(row[4]-1):0;
-   ids.set(id,(ids.get(id)??0)|bit);
-  }
-  const total={expected:0,found:0,complete:0,noId:0,missing:[0,0,0,0]};
-  const daily=new Map();
-  for(const [date,rawId,receipt,prefix,destination] of transport){
-   const links=crosswalk.get(receiptKey(receipt,prefix,destination));
-   const id=normalized(rawId)||(links?.size===1?[...links][0]:'');
-   const mask=ids.get(id);
-   const stats=daily.get(date)??{expected:0,found:0,complete:0,noId:0,missing:[0,0,0,0]};
-   for(const bucket of [stats,total]){
-    bucket.expected++;
-    if(!id)bucket.noId++;
-    if(mask===undefined)continue;
-    bucket.found++;
-    if(mask===15)bucket.complete++;
-    steps.forEach((_,i)=>{if(!(mask&(1<<i)))bucket.missing[i]++;});
-   }
-   daily.set(date,stats);
-  }
-  return {total,daily:[...daily].sort(([a],[b])=>a.localeCompare(b))};
+ function loadingMinutes(rows){
+  return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
- return {truckDay,adherence,records,trips,summarize,group,columns,flag,steps};
+ function integration(klaze,max){
+  const idKey=id=>String(id??'').trim().toLowerCase();
+  const isSuccess=s=>['sim','true','1','yes'].includes(s);
+  const attempts=new Map();
+  for(const [,id,success,message] of max){
+   const key=idKey(id);
+   if(key&&!isSuccess(attempts.get(key)?.success))attempts.set(key,{success,message});
+  }
+  const cause=message=>{
+   const s=String(message??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+   if(/ja existe|duplicad|already exists|duplicate/.test(s))return 'Registro duplicado';
+   if(/timeout|timed out|conexao|connection|indispon|network|gateway/.test(s))return 'Conexão ou indisponibilidade';
+   if(/401|403|unauthor|forbidden|autentic|credencia/.test(s))return 'Autenticação ou permissão';
+   if(/nao encontr|not found|nao cadastrad|inexistente/.test(s))return 'Cadastro ou registro ausente';
+   if(/invalid|obrigator|required|validacao|formato/.test(s))return 'Dados inválidos ou obrigatórios';
+   return 'Outros';
+  };
+  const daily=new Map(), reasons=new Map(), seen=new Set();
+  for(const [day,id] of klaze.slice().sort(([a],[b])=>a.localeCompare(b))){
+   const key=idKey(id);
+   if(!key||seen.has(key))continue;
+   seen.add(key);
+   const row=daily.get(day)??[0,0,0];
+   const attempt=attempts.get(key);
+   const status=!attempt?2:isSuccess(attempt.success)?0:1;
+   row[status]++;
+   daily.set(day,row);
+   if(status){
+    const reason=status===2?'Não enviado para MAX':cause(attempt.message);
+    reasons.set(reason,(reasons.get(reason)??0)+1);
+   }
+  }
+  return {daily:[...daily],reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
+ }
+ return {truckDay,integration,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

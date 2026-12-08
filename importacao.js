@@ -91,43 +91,37 @@ const Fonte=(()=>{
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
     }else if(kind==='trucks'){
      const names=cells.map(key);layout=['id da frota','operador'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
-    }else if(kind==='klaze-aderencia'){
+    }else if(kind==='klaze-integracao'||kind==='max-integracao'){
      const names=cells.map(key);
-     layout=['data','id viagem','prefixo','recebimento'].map(k=>names.indexOf(k));
+     const find=aliases=>names.findIndex(n=>aliases.includes(n));
+     const id=find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']);
+     layout=kind==='klaze-integracao'?[find(['data','dia']),id]:[id,find(['responsedata success','response data success']),find(['responsedata message','response data message'])];
      found=layout.every(i=>i>=0);
-    }else if(kind==='transporte'){
-     const names=cells.map(key);
-     layout=[['dia','data'],['id viagem','id da viagem','id max','id maxtrack','id']].map(aliases=>
-      aliases.map(name=>names.indexOf(name)).find(i=>i>=0)??-1);
-     const receipt=names.indexOf('numero do recebimento'), prefix=names.indexOf('prefixo');
-     found=layout[0]>=0&&(layout[1]>=0||(receipt>=0&&prefix>=0));
-     layout.push(receipt,prefix,names.indexOf('destino'));
     }else if(kind==='tempo'){
      const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
+     layout.push(...['modal','meso','bloco','destino'].map(k=>names.indexOf(k)));
     }else if(kind==='cycle'){
      const names=cells.map(key);layout=cycleHeader.map(k=>names.indexOf(k));
      found=layout.every(i=>i>=0);dest=names.indexOf('destino');
      layout.push(names.indexOf('modal',layout[7]+1));
     }else found=header(kind,cells);if(!found&&++scan>=25)break;continue;}
     if(!cells.some(v=>v!=null&&v!==''))continue;
-    if(kind==='klaze-aderencia'){
-     const [when,id,prefix,receipt]=layout.map(i=>cells[i]);
+    if(kind==='klaze-integracao'){
+     const [when,id]=layout.map(i=>cells[i]);
      const stamp=date(when,mac);
-     if(stamp&&val(id)&&val(receipt)&&val(prefix))rows.push([day(stamp),val(id),val(prefix),val(receipt)]);
-     else skipped++;
+     if(stamp&&val(id))rows.push([day(stamp),val(id)]);else skipped++;
      continue;
     }
-    if(kind==='transporte'){
-     const [when,id,receipt,prefix,destination]=layout.map(i=>cells[i]);
-     const stamp=date(when,mac);
-     if(stamp)rows.push([day(stamp),val(id),val(receipt),val(prefix),val(destination)]);else skipped++;
+    if(kind==='max-integracao'){
+     const [id,success,message]=layout.map(i=>cells[i]);
+     if(val(id))rows.push([null,val(id),key(success),val(message)]);else skipped++;
      continue;
     }
     if(kind==='tempo'){
-     const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue]=layout.map(i=>cells[i]);
+     const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue,...dimensions]=layout.map(i=>cells[i]);
      const stamp=date(when,mac),step=num(stage);
      if(stamp&&[1,2,3,4].includes(step)&&val(operation)){
-      rows.push([day(stamp),val(id),val(grua),val(prefix),step,val(operation),date(start,mac),date(end,mac),num(minutes),num(target),num(estimate),num(km),num(expected),val(outlier),val(idFlag),val(queue)]);
+      rows.push([day(stamp),val(id),val(grua),val(prefix),step,val(operation),date(start,mac),date(end,mac),num(minutes),num(target),num(estimate),num(km),num(expected),val(outlier),val(idFlag),val(queue),...dimensions.map(val)]);
      }else skipped++;
      continue;
     }
@@ -164,13 +158,11 @@ const Fonte=(()=>{
    if(found){
     if(kind==='trucks'){if(!rows.length)throw Error('Nenhum caminhão válido.');return rows;}
     if(!rows.length||(kind==='cycle'&&!rows.some(r=>r[1])))throw new Error('A aba de dados não tem registros elegíveis para este painel.');
-    const source=await make(kind,file.name,rows,skipped);
-    if(kind==='transporte')source.hasTripId=layout[1]>=0;
-    return source;
+    return make(kind,file.name,rows,skipped);
    }
   }
-  if(kind==='klaze-aderencia')throw Error('A aba KLAZE precisa conter Data, ID Viagem, Prefixo e Recebimento.');
-  if(kind==='transporte')throw Error('A planilha Transporte precisa de Dia e ID Viagem ou de Dia, Número do Recebimento e Prefixo.');
+  if(kind==='klaze-integracao')throw Error('A base KLAZE precisa conter Data e ID Viagem.');
+  if(kind==='max-integracao')throw Error('A planilha selecionada precisa conter ID, responseData.success e responseData.message. Exporte o log de integração da MAX.');
   if(kind==='tempo')throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
