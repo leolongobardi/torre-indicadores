@@ -178,3 +178,13 @@ test('Tempo de Ciclo aplica filtros do MAX antes da soma e distingue as duas mé
   assert.match(c.document.main.innerHTML,/Soma das médias por processo/);
  }
 });
+
+test('Aderência conta linhas, cruza recebimento pelo KLAZE e mede qualidade só entre encontradas',()=>{
+ const transport=[['2026-12-01','a'],['2026-12-01',null,'00011','P-1','MA01'],['2026-12-01',null,'00012','P-1','MA01'],['2026-12-02','fora']];
+ const row=(id,step)=>['2026-11-30',id,null,null,step];
+ const max=[...[1,2,3,4].map(i=>row('a',i)),row('b',2),row('b',4),row('b',4)];
+ const bridge=[['2026-12-01','b','P1','MA01-00011'],['2026-12-01','a','P1','MA01-00012'],['2026-12-01','b','P1','MA01-00012']];
+ const {total,daily}=TempoCiclo.adherence(transport,max,bridge);
+ assert.deepEqual(total,{expected:4,found:2,complete:1,noId:1,missing:[1,0,1,0]});
+ assert.deepEqual(daily.map(([day,s])=>[day,s.expected,s.found]),[['2026-12-01',3,2],['2026-12-02',1,0]]);
+});

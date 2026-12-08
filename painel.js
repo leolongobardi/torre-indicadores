@@ -872,8 +872,60 @@ let tempoFilters=tempoDefaults();
 const tempoRoute=()=>location.hash.split('/')[1]||'diario';
 const tempoSteps=['T1 Vazio','T2 Campo','T3 Carregado','T4 Fábrica'];
 const dateBr=d=>d.split('-').reverse().join('/');
+const adherenceFiles={};
+function adherenceReport(){
+ const header=heading('Aderência','Cobertura e qualidade das viagens de Transporte na MAX','');
+ const upload=(kind,label)=>`<label>${label}<input type="file" data-adherence-file="${kind}" accept=".xlsx,.xlsm"></label>`;
+ const source=adherenceFiles.transporte, max=adherenceFiles.tempo;
+ const rows=max?.rows??tempoRows;
+ const controls=panel('Bases da análise','As planilhas selecionadas aqui são processadas no navegador. A aba usa o dia informado em Transporte.',
+  `<div class="filters">${upload('transporte','Planilha Transporte')}${upload('tempo','Planilha com MAX e KLAZE')}</div>`+
+  `<p class="note" role="status" id="adherence-status">${source?text(source.name)+' · '+f(source.count,0)+' linhas'+(source.skipped?' · '+f(source.skipped,0)+' sem dia válido':''):'Selecione a planilha Transporte.'} ${max?'MAX local: '+text(max.name):rows.length?'MAX disponível no painel.':'Selecione a planilha com a aba MAX.'}</p>`);
+ if(!source||!rows.length)return header+controls;
+ if(!source.hasTripId&&!adherenceFiles.klaze?.rows.length)return header+controls+
+  note('Este Transporte usa Número do Recebimento. Selecione o arquivo original de despacho com as abas MAX e KLAZE para converter Destino, Recebimento e Prefixo em ID Viagem.');
+ const {total,daily}=TempoCiclo.adherence(source.rows,rows,adherenceFiles.klaze?.rows);
+ const pct=(n,d)=>d?f(100*n/d)+'%':'—';
+ const missing=total.expected-total.found, incomplete=total.found-total.complete;
+ const peak=Math.max(...total.missing), largest=total.missing.map((n,i)=>n===peak?'T'+(i+1):null).filter(Boolean).join(', ');
+ const summary=kpis([
+  ['Aderência',pct(total.found,total.expected),f(total.found,0)+' de '+f(total.expected,0)+' linhas encontradas'],
+  ['Qualidade entre encontrados',pct(total.complete,total.found),f(total.complete,0)+' ciclos com T1 a T4'],
+  ['Cobertura completa',pct(total.complete,total.expected),'Ciclos completos sobre a base Transporte'],
+  ['Fora da MAX',f(missing,0),f(total.noId,0)+' linhas sem ID identificado'],
+  ['Encontrados incompletos',f(incomplete,0),peak?largest+' com maior perda: '+f(peak,0)+' ausências':'Nenhuma etapa ausente entre os encontrados']
+ ]);
+ const row=(label,r)=>[label,f(r.expected,0),f(r.noId,0),f(r.found,0),f(r.expected-r.found,0),pct(r.found,r.expected),
+  f(r.complete,0),f(r.found-r.complete,0),pct(r.complete,r.found),pct(r.complete,r.expected),...r.missing.map(n=>f(n,0))];
+ return header+controls+summary+panel('Aderência e qualidade por dia',
+  'Cada linha datada de Transporte entra na contagem. Quando o ID não vem em Transporte, a aba KLAZE faz o vínculo por Destino, Recebimento e Prefixo, com um único ID por combinação. A busca usa toda a MAX. Um ciclo incompleto pode ter mais de uma etapa faltante.',
+  table(['Dia','Linhas Transporte','Sem ID identificado','Encontradas','Fora da MAX','Aderência','Completas','Incompletas','Qualidade','Cobertura completa','Falta T1','Falta T2','Falta T3','Falta T4'],
+   [row('Total do período',total),...daily.map(([day,stats])=>row(dateBr(day),stats))]));
+}
+async function loadAdherence(input){
+ const file=input.files?.[0];
+ if(!file)return;
+ const kind=input.dataset.adherenceFile;
+ const message=()=>main.querySelector('#adherence-status');
+ if(message())message().textContent='Lendo '+file.name+'…';
+ for(const picker of main.querySelectorAll('[data-adherence-file]'))picker.disabled=true;
+ try{
+  const source=await Fonte.spreadsheet(kind,file);
+  if(kind==='tempo'){
+   adherenceFiles.klaze=await Fonte.spreadsheet('klaze-aderencia',file).catch(()=>null);
+  }
+  adherenceFiles[kind]=source;
+  if(nav()==='tempo'&&tempoRoute()==='aderencia')render();
+ }catch(error){
+  if(message())message().textContent=error.message+(adherenceFiles[kind]?' A última base válida continua aplicada.':'');
+  for(const picker of main.querySelectorAll('[data-adherence-file]'))picker.disabled=false;
+  input.value='';
+ }
+}
+
 function tempoReport(){
  const route=tempoRoute();
+ if(route==='aderencia')return adherenceReport();
  const header=heading('Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Planilhas de tempo logístico da aba MAX':'Indicadores de tempo logístico por dia','');
  if(route==='importacao'||!tempoRows.length)return header+Gerencia.html('tempo');
  const registry=new Map((fleet?.grid||[]).map(([prefix,operator])=>[normalizeFleet(prefix),operator]));
@@ -985,6 +1037,7 @@ main.addEventListener('click',e=>{
  }else if(d.export){downloadCases(d.export);}
 },opt);
 main.addEventListener('change',e=>{
+ if(e.target.dataset.adherenceFile){loadAdherence(e.target);return;}
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
