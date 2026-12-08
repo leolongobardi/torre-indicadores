@@ -868,7 +868,7 @@ function loadingAnalysis(){
 
 const tempoDefaults=()=>({required:[1,2,3,4],method:'trip'});
 const hostedTempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repositorio.sources);
-let tempoFilters=tempoDefaults(),truckDate='';
+let tempoFilters=tempoDefaults(),truckDate='',truckOperator='';
 const tempoRoute=()=>location.hash.split('/')[1]||'diario';
 const tempoSteps=['T1 Vazio','T2 Campo','T3 Carregado','T4 Fábrica'];
 const dateBr=d=>d.split('-').reverse().join('/');
@@ -940,10 +940,22 @@ function truckReport(rows,operatorFor){
   if(value>last)last=value;
  }
  const day=truckDate&&truckDate>=first&&truckDate<=last?truckDate:last;
- const trucks=TempoCiclo.truckDay(rows,day,normalizeFleet);
- const input=`<div class="filters"><label>Dia <input type="date" required data-change="truck-date" min="${first}" max="${last}" value="${day}"></label></div>`;
- const body=trucks.map(t=>[text(t.prefix),text(operatorFor(t.prefix)),hstr(t.service),hstr(t.without),f(t.invalid,0)]);
- return header+input+'<section class="panel">'+table(['Prefixo','Operador','A serviço','Sem serviço registrado','Apontamentos sem intervalo válido'],body)+
+ const available=TempoCiclo.truckDay(rows,day,normalizeFleet).map(t=>({...t,operator:operatorFor(t.prefix)}));
+ const operators=[...new Set(available.map(t=>t.operator))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const trucks=truckOperator?available.filter(t=>t.operator===truckOperator):available;
+ if(truckOperator&&!operators.includes(truckOperator))operators.push(truckOperator);
+ const withTime=trucks.filter(t=>t.service!==null);
+ const worked=withTime.length?withTime.reduce((acc,t)=>acc+t.service,0):null;
+ const unworked=withTime.length?withTime.reduce((acc,t)=>acc+t.without,0):null;
+ const totals=kpis([
+  ['Prefixos distintos',f(trucks.length,0)],
+  ['Total de horas trabalhadas',hstr(worked)],
+  ['Total sem serviço registrado',hstr(unworked)],
+  ['Média trabalhada por caminhão',hstr(worked===null?null:worked/withTime.length),f(withTime.length,0)+' com intervalo válido']
+ ]);
+ const input=`<div class="filters"><label>Dia <input type="date" required data-change="truck-date" min="${first}" max="${last}" value="${day}"></label>${select('truck-operator','Operador',truckOperator,[['','Todos'],...operators.map(op=>[op,op])])}</div>`;
+ const body=trucks.map(t=>[text(t.prefix),text(t.operator),hstr(t.service),hstr(t.without),f(t.invalid,0)]);
+ return header+input+totals+'<section class="panel">'+table(['Prefixo','Operador','A serviço','Sem serviço registrado','Apontamentos sem intervalo válido'],body)+
   note('Cada linha mostra um caminhão com registro no dia. A serviço soma os intervalos de início e fim da MAX dentro das 24h, incluindo as filas registradas. Intervalos sobrepostos contam uma vez. Sem serviço registrado é o restante do dia. O traço indica ausência de intervalo válido.')+'</section>';
 }
 function tempoReport(){
@@ -1069,6 +1081,10 @@ main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
+ if(k==='truck-operator'){
+  truckOperator=e.target.value;
+  render();main.querySelector('[data-change="truck-operator"]')?.focus();return;
+ }
  if(k==='truck-date'){
   if(e.target.value&&e.target.validity.valid)truckDate=e.target.value;
   render();main.querySelector('[data-change="truck-date"]')?.focus();return;
