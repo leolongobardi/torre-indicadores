@@ -72,9 +72,9 @@ const Fonte=(()=>{
   const names=cells.map(v=>key(v).replace(/ /g,''));
   const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
   return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
-   find(['responsedatasuccess']),find(['responsedatamessage'])];
+   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao'])];
  };
- const validLogColumns=cols=>cols.every(i=>i>=0);
+ const validLogColumns=cols=>cols.slice(0,3).every(i=>i>=0);
  const csvSeparators=[',',';','\t','|'];
  function readCsv(source,delimiter){
   const rows=[];
@@ -122,11 +122,39 @@ const Fonte=(()=>{
   let skipped=0;
   for(const row of data){
    if(!row.some(has))continue;
-   const [id,success,message]=cols.map(i=>row[i]);
-   if(val(id))rows.push([null,val(id),key(success),val(message)]);else skipped++;
+   const [id,success,message,talhao]=cols.map(i=>row[i]);
+   if(val(id))rows.push([null,val(id),key(success),val(message),val(talhao)]);else skipped++;
   }
   if(!rows.length)throw Error('O CSV da MAX não tem linhas com dispatchId.');
   return make('max-integracao',file.name,rows,skipped);
+ }
+ function scheduleTime(value,base,mac){
+  if(!has(value))return null;
+  if(typeof value==='number'&&value>=0&&value<1){
+   const seconds=Math.round(value*86400)%86400;
+   return base+'T'+[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+  }
+  if(typeof value==='string'){
+   const raw=value.trim();
+   if(/^\d{1,2}:\d{2}(?::\d{2})?$/.test(raw))return date(base+'T'+raw.replace(/^\d:/,'0$&'),mac);
+   const short=raw.match(/^(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2}(?::\d{2})?)$/);
+   if(short){
+    const datePart=short[2].padStart(2,'0')+'-'+short[1].padStart(2,'0');
+    const candidate=[-1,0,1].map(delta=>date((Number(base.slice(0,4))+delta)+'-'+datePart+'T'+short[3].replace(/^\d:/,'0$&'),mac)).filter(Boolean);
+    return candidate.sort((a,b)=>Math.abs(Date.parse(a+'Z')-Date.parse(base))-Math.abs(Date.parse(b+'Z')-Date.parse(base)))[0]??null;
+   }
+  }
+  return date(value,mac);
+ }
+ async function detailSheet(zip,workbook){
+  const sheet=[...workbook.matchAll(/<(?:[\w.-]+:)?sheet\s+([^>]+)>/g)].find(m=>key(att(m[1],'name'))==='detalhe');
+  if(!sheet)throw Error('O arquivo de Agendamento precisa conter a aba Detalhe.');
+  const relations=await zip.file('xl/_rels/workbook.xml.rels')?.async('string')||'';
+  const rel=[...relations.matchAll(/<(?:[\w.-]+:)?Relationship\s+([^>]+)>/g)].find(m=>att(m[1],'Id')===att(sheet[1],'r:id'));
+  const target=rel&&att(rel[1],'Target');
+  const path=target&&(target.startsWith('/')?target.slice(1):'xl/'+target);
+  if(!path||!zip.file(path))throw Error('A aba Detalhe está ilegível.');
+  return path;
  }
  async function spreadsheet(kind,file){
   if(file.size>30_000_000)throw new Error('O arquivo excede o limite de 30 MB.');
@@ -137,7 +165,8 @@ const Fonte=(()=>{
   const strings=Array.from(stringsXml.matchAll(/<(?:[\w.-]+:)?si(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?si>/g),r=>texts(r[1]));
   const workbook=await zip.file('xl/workbook.xml')?.async('string')||'';
   const mac=/date1904="(?:true|1)"/.test(workbook);
-  for(const name of Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()){
+  const sheets=kind==='agendamento'?[await detailSheet(zip,workbook)]:Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort();
+  for(const name of sheets){
    const sheet=await zip.file(name).async('string');
    const rowPattern=/<(?:[\w.-]+:)?row(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?row>/g;
    let layout=null,dest=-1,found=false, scan=0, skipped=0, embeddedCsv=null;
@@ -161,12 +190,15 @@ const Fonte=(()=>{
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
     }else if(kind==='trucks'){
      const names=cells.map(key);layout=['id da frota','operador'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
+    }else if(kind==='agendamento'){
+     const names=cells.map(key);
+     found=['dia','grua','janela','frota'].every((label,i)=>names[i]===label);
     }else if(kind==='klaze-integracao'||kind==='max-integracao'){
      const names=cells.map(key);
      const find=aliases=>names.findIndex(n=>aliases.includes(n));
      const id=find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']);
      layout=kind==='klaze-integracao'?[find(['data','dia']),id]:logColumns(cells);
-     found=layout.every(i=>i>=0);
+     found=kind==='max-integracao'?validLogColumns(layout):layout.every(i=>i>=0);
     }else if(kind==='tempo'){
      const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
      layout.push(...['modal','meso','bloco','destino'].map(k=>names.indexOf(k)));
@@ -176,6 +208,19 @@ const Fonte=(()=>{
      layout.push(names.indexOf('modal',layout[7]+1));
     }else found=header(kind,cells);if(!found&&++scan>=25)break;continue;}
     if(!cells.some(v=>v!=null&&v!==''))continue;
+    if(kind==='agendamento'){
+     const when=day(date(cells[0],mac));
+     if(!when){skipped++;continue;}
+     const at=i=>scheduleTime(cells[i],when,mac);
+     const windowValue=String(cells[2]??'');
+     const endpoints=windowValue.split(/\s+(?:a|às|[-–—])\s+|(?<=\d{2}:\d{2})[-–—](?=\d{1,2}:)/);
+     const windowStart=endpoints.length>1?scheduleTime(endpoints[0],when,mac):at(2);
+     let windowEnd=endpoints.length>1?scheduleTime(endpoints[1],when,mac):null;
+     if(windowEnd&&windowStart&&windowEnd<windowStart)windowEnd=new Date(Date.parse(windowEnd+'Z')+86400000).toISOString().slice(0,19);
+     rows.push([when,val(cells[1]),windowStart,val(cells[3]),val(cells[4]),val(cells[5]),num(cells[6]),val(cells[7]),val(cells[8]),
+      at(9),at(10),num(cells[11]),at(12),num(cells[13]),num(cells[14]),at(15),at(16),at(17),num(cells[18]),num(cells[19]),val(cells[20]),windowEnd]);
+     continue;
+    }
     if(kind==='klaze-integracao'){
      const [when,id]=layout.map(i=>cells[i]);
      const stamp=date(when,mac);
@@ -183,8 +228,8 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='max-integracao'){
-     const [id,success,message]=layout.map(i=>cells[i]);
-     if(val(id))rows.push([null,val(id),key(success),val(message)]);else skipped++;
+     const [id,success,message,talhao]=layout.map(i=>cells[i]);
+     if(val(id))rows.push([null,val(id),key(success),val(message),val(talhao)]);else skipped++;
      continue;
     }
     if(kind==='tempo'){
@@ -231,6 +276,7 @@ const Fonte=(()=>{
     return make(kind,file.name,rows,skipped);
    }
   }
+  if(kind==='agendamento')throw Error('Confira o cabeçalho Dia, Grua, Janela e Frota na aba Detalhe.');
   if(kind==='klaze-integracao')throw Error('A base KLAZE precisa conter Data e ID Viagem.');
   if(kind==='max-integracao')throw Error('MAX XLSX: não encontrei uma aba com dispatchId (ou ID Viagem), responseData.success e responseData.message. Se tiver o CSV original, selecione-o diretamente no campo Log de integração MAX.');
   if(kind==='tempo')throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');

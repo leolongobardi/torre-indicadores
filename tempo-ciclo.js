@@ -128,9 +128,9 @@ const TempoCiclo=(()=>{
   const idKey=id=>String(id??'').trim().toLowerCase();
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
   const attempts=new Map();
-  for(const [,id,success,message] of max){
+  for(const [,id,success,message,talhao] of max){
    const key=idKey(id);
-   if(key&&!isSuccess(attempts.get(key)?.success))attempts.set(key,{success,message});
+   if(key&&!isSuccess(attempts.get(key)?.success))attempts.set(key,{success,message,talhao});
   }
   const cause=message=>{
    const s=String(message??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -141,7 +141,7 @@ const TempoCiclo=(()=>{
    if(/invalid|obrigator|required|validacao|formato/.test(s))return 'Dados inválidos ou obrigatórios';
    return 'Outros';
   };
-  const daily=new Map(), reasons=new Map(), seen=new Set();
+  const daily=new Map(), reasons=new Map(), byTalhao=new Map(), seen=new Set();
   for(const [day,id] of klaze.slice().sort(([a],[b])=>a.localeCompare(b))){
    const key=idKey(id);
    if(!key||seen.has(key))continue;
@@ -154,9 +154,13 @@ const TempoCiclo=(()=>{
    if(status){
     const reason=status===2?'Não enviado para MAX':cause(attempt.message);
     reasons.set(reason,(reasons.get(reason)??0)+1);
+    if(reason==='Dados inválidos ou obrigatórios'){
+     const plot=attempt.talhao??'Talhão não informado';
+     byTalhao.set(plot,(byTalhao.get(plot)??0)+1);
+    }
    }
   }
-  return {daily:[...daily],reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
+  return {daily:[...daily],byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
  return {truckDay,integration,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
