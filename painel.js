@@ -878,13 +878,14 @@ function adherenceReport(){
  const upload=(kind,label)=>`<label>${label}<input type="file" data-adherence-file="${kind}" accept=".xlsx,.xlsm"></label>`;
  const source=adherenceFiles.transporte, max=adherenceFiles.tempo;
  const rows=max?.rows??hostedTempoRows;
+ const bridge=adherenceFiles.klaze;
+ const needsBridge=source&&!source.hasTripId&&!bridge;
  const controls=panel('Bases da análise','As planilhas selecionadas aqui são processadas no navegador. A aba usa o dia informado em Transporte.',
-  `<div class="filters">${upload('transporte','Planilha Transporte')}${upload('tempo','Planilha com MAX e KLAZE')}</div>`+
-  `<p class="note" role="status" id="adherence-status">${source?text(source.name)+' · '+f(source.count,0)+' linhas'+(source.skipped?' · '+f(source.skipped,0)+' sem dia válido':''):'Selecione a planilha Transporte.'} ${max?'MAX local: '+text(max.name):rows.length?'MAX disponível no painel.':'Selecione a planilha com a aba MAX.'}</p>`);
- if(!source||!rows.length)return header+controls;
- if(!source.hasTripId&&!adherenceFiles.klaze?.rows.length)return header+controls+
-  note('Este Transporte usa Número do Recebimento. Selecione o arquivo original de despacho com as abas MAX e KLAZE para converter Destino, Recebimento e Prefixo em ID Viagem.');
- const {total,daily}=TempoCiclo.adherence(source.rows,rows,adherenceFiles.klaze?.rows);
+  `<div class="filters">${upload('transporte','Planilha Transporte')}${upload('tempo','Dados MAX')}${upload('klaze-aderencia','Vínculo KLAZE')}</div>`+
+  `<p class="note" role="status" id="adherence-status">${source?text(source.name)+' · '+f(source.count,0)+' linhas'+(source.skipped?' · '+f(source.skipped,0)+' sem dia válido':''):'Selecione a planilha Transporte.'} ${max?'MAX local: '+text(max.name):rows.length?'MAX disponível no painel.':'Selecione a planilha com os dados da MAX.'} ${bridge?'KLAZE: '+text(bridge.name)+' (datas de '+dateBr(bridge.start)+' a '+dateBr(bridge.end)+').':''}</p>`+
+  (needsBridge?note('O Transporte usa Número do Recebimento. Em Vínculo KLAZE, selecione o Excel de despacho que contém a aba KLAZE. O arquivo Dados Brutos fica selecionado como MAX.') : ''));
+ if(!source||!rows.length||needsBridge)return header+controls;
+ const {total,daily}=TempoCiclo.adherence(source.rows,rows,bridge?.rows);
  const pct=(n,d)=>d?f(100*n/d)+'%':'—';
  const missing=total.expected-total.found, incomplete=total.found-total.complete;
  const peak=Math.max(...total.missing), largest=total.missing.map((n,i)=>n===peak?'T'+(i+1):null).filter(Boolean).join(', ');
@@ -912,12 +913,13 @@ async function loadAdherence(input){
  try{
   const source=await Fonte.spreadsheet(kind,file);
   if(kind==='tempo'){
-   adherenceFiles.klaze=await Fonte.spreadsheet('klaze-aderencia',file).catch(()=>null);
+   const embedded=await Fonte.spreadsheet('klaze-aderencia',file).catch(()=>null);
+   if(embedded)adherenceFiles.klaze=embedded;
   }
-  adherenceFiles[kind]=source;
+  adherenceFiles[kind==='klaze-aderencia'?'klaze':kind]=source;
   if(nav()==='tempo'){if(kind==='tempo')truckDate='';render();}
  }catch(error){
-  if(message())message().textContent=error.message+(adherenceFiles[kind]?' A última base válida continua aplicada.':'');
+  if(message())message().textContent=error.message+(adherenceFiles[kind==='klaze-aderencia'?'klaze':kind]?' A última base válida continua aplicada.':'');
   for(const picker of main.querySelectorAll('[data-adherence-file]'))picker.disabled=false;
   input.value='';
  }
