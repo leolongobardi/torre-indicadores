@@ -161,3 +161,6 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .field-report .kpis{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
 .field-report .kpi{padding:10px 9px}
 .field-report .kpi strong{font-size:clamp(18px,2vw,27px)}
+.schedule-top :is(td,th){white-space:nowrap}
+.schedule-minute{min-width:5rem;position:relative;isolation:isolate;text-align:right;padding:3px 5px;font-variant-numeric:tabular-nums}
+.schedule-minute i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;opacity:.20;z-index:-1}
