@@ -141,7 +141,18 @@ const TempoCiclo=(()=>{
    if(/invalid|obrigator|required|validacao|formato/.test(s))return 'Dados inválidos ou obrigatórios';
    return 'Outros';
   };
-  const daily=new Map(), reasons=new Map(), byTalhao=new Map(), seen=new Set();
+  const invalidReason=message=>{
+   const m=String(message??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+   if(/rota|tracado|area de (inicio|fim)|geofence|coordenad/.test(m))return 'Rota, traçado ou área';
+   if(/talhao|especie|origem|destino/.test(m))return 'Talhão, espécie, origem ou destino';
+   if(/placa|prefixo|veiculo|frota/.test(m))return 'Identificação do veículo';
+   if(/enddate|startdate|data|horario/.test(m))return 'Datas ou horários';
+   if(/km|quilometr|distancia/.test(m))return 'Distância ou quilometragem';
+   if(/obrigator|required|ausente|missing/.test(m))return 'Campo obrigatório ausente';
+   if(/formato|invalid|validacao/.test(m))return 'Formato ou valor inválido';
+   return 'Outros dados inválidos';
+  };
+  const daily=new Map(), reasons=new Map(), byTalhao=new Map(), invalidDetails=new Map(), seen=new Set();
   for(const [day,id] of klaze.slice().sort(([a],[b])=>a.localeCompare(b))){
    const key=idKey(id);
    if(!key||seen.has(key))continue;
@@ -157,10 +168,12 @@ const TempoCiclo=(()=>{
     if(reason==='Dados inválidos ou obrigatórios'){
      const plot=attempt.talhao??'Talhão não informado';
      byTalhao.set(plot,(byTalhao.get(plot)??0)+1);
+     const detail=invalidReason(attempt.message);
+     invalidDetails.set(detail,(invalidDetails.get(detail)??0)+1);
     }
    }
   }
-  return {daily:[...daily],byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
+  return {daily:[...daily],invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
  return {truckDay,integration,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();

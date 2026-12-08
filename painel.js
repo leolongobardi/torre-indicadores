@@ -72,6 +72,37 @@ function stacked(rows,colors,daily=false,cap=null){
   return `<div class="column-item ${annual?'annual':''}" title="${text(details)}">${volume==null?'':'<small class="vol-num" style="background:linear-gradient(to top,#dcebf3 '+(volume/peakVolume*100)+'%,transparent 0)">'+f(volume,0)+'</small>'}<div class="column-shaft"><b>${vals.every(v=>v==null)?'—':f(total)}</b><div class="bar-stack">${vals.map((v,j)=>`<i style="height:${Math.max(0,(v||0)/max*153)}px;background:${colors[j]}"></i>`).join('')}</div></div><span>${label}</span></div>`;
  }).join('')}</div></div>`;
 }
+function labeledBars(items,colors,labels,ratios=null){
+ if(!items.length)return note('Nenhum registro no recorte.');
+ const total=xs=>xs.reduce((a,b)=>a+b,0), max=Math.max(1,...items.map(([,xs])=>total(xs)));
+ const cell=84, top=26, height=160, base=top+height, width=items.length*cell;
+ const x=i=>cell*(i+.5), y=v=>base-height*v/max, ry=v=>base-height*v;
+ const line=ratios?'<polyline fill="none" stroke="#142d44" stroke-width="2" points="'+ratios.map((v,i)=>x(i)+','+ry(v)).join(' ')+'"/>':'';
+ const labelsBelow=[];
+ const bars=items.map(([label,values],i)=>{
+  let n=0;
+  const small=[];
+  const group=values.map((v,j)=>{
+   if(!v)return '';
+   const bottom=y(n), end=y(n+v); n+=v;
+   const inside=bottom-end>=14;
+   if(!inside)small.push([j,v]);
+   return `<rect x="${x(i)-23}" y="${end}" width="46" height="${bottom-end}" fill="${colors[j]}"><title>${text(labels[j])} ${f(v,0)}</title></rect>`+
+    (inside?`<text x="${x(i)}" y="${(bottom+end)/2+4}" fill="#fff">${f(v,0)}</text>`:'');
+  }).join('');
+  labelsBelow.push(small);
+  return group+`<text x="${x(i)}" y="${Math.max(13,y(n)-6)}" fill="#233b50">${f(n,0)}</text><text x="${x(i)}" y="${base+17}" fill="#294f3e">${text(label)}</text>`;
+ }).join('');
+ const percent=ratios?ratios.map((v,i)=>{
+  const label=f(v*100)+'%';
+  return `<circle cx="${x(i)}" cy="${ry(v)}" r="3" fill="#142d44"/><text x="${x(i)+18}" y="${Math.max(12,ry(v)-4)}" fill="#142d44" paint-order="stroke" stroke="#fff" stroke-width="3">${label}</text>`;
+ }).join(''):'';
+ return '<div class="plot-scroll labeled-bars"><div style="width:'+width+'px"><svg role="img" aria-label="'+text(labels.join(', '))+
+  '" viewBox="0 0 '+width+' '+(base+25)+'" width="'+width+'" height="'+(base+25)+'" style="font:11px system-ui;text-anchor:middle">'+bars+line+percent+'</svg>'+
+  '<div class="stack-small-labels" style="grid-template-columns:repeat('+items.length+', '+cell+'px)">'+labelsBelow.map(list=>
+   '<div>'+list.map(([j,v])=>'<span style="--key:'+colors[j]+'" title="'+text(labels[j])+'">'+f(v,0)+'</span>').join('')+'</div>').join('')+
+  '</div></div></div>'+legend([...labels.map((label,i)=>[colors[i],label]),...(ratios?[['#142d44','Aderência (%)']]:[])]);
+}
 function chart(label,draw,short=false){
  const index=charts.push(draw)-1;
  return `<canvas class="chart ${short?'short':''}" data-chart="${index}" role="img" aria-label="${label}">${label}</canvas>`;
@@ -911,8 +942,13 @@ function scheduleReport(){
  const header=heading('Agendamento','Aderência à janela de chegada no campo','');
  if(!scheduleRows.length)return header+upload;
  const diff=(actual,planned)=>actual&&planned?(Date.parse(actual+'Z')-Date.parse(planned+'Z'))/60000:null;
- const tolerance=10;
+ const tolerance=10, critical=60;
+ const order=['No prazo','Antecipada','Antecipação crítica','Atrasada','Atraso crítico','Sem dados'];
+ const colors=['#158259','#cf9d28','#a76a17','#c36a55','#a93a3a','#7a899b'];
+ const isLate=status=>status==='Atrasada'||status==='Atraso crítico';
+ const isEarly=status=>status==='Antecipada'||status==='Antecipação crítica';
  const classify=(fromStart,fromEnd=fromStart)=>fromStart===null||fromEnd===null?'Sem dados':
+  fromEnd>critical?'Atraso crítico':fromStart<-critical?'Antecipação crítica':
   fromEnd>tolerance?'Atrasada':fromStart<-tolerance?'Antecipada':'No prazo';
  const data=scheduleRows.map(r=>{
   const delta=diff(r[16],r[2]), late=diff(r[16],r[21]??r[2]), departure=diff(r[15],r[9]);
@@ -928,31 +964,37 @@ function scheduleReport(){
  const scoped=data.filter(({r,status})=>(!scheduleFilters.from||r[0]>=scheduleFilters.from)&&(!scheduleFilters.to||r[0]<=scheduleFilters.to)&&
   (!scheduleFilters.status||status===scheduleFilters.status)&&[[1,'crane'],[3,'truck'],[4,'person'],[5,'timing'],[7,'vehicle'],[20,'load']]
    .every(([i,k])=>!scheduleFilters[k]||r[i]===scheduleFilters[k]));
- const arrivals=scoped.filter(x=>x.late!==null), ontime=arrivals.filter(x=>x.status==='No prazo'), early=arrivals.filter(x=>x.status==='Antecipada');
- const late=arrivals.filter(x=>x.status==='Atrasada'), departures=scoped.filter(x=>x.departure!==null), leftLate=departures.filter(x=>x.departureStatus==='Atrasada');
+ const arrivals=scoped.filter(x=>x.late!==null), ontime=arrivals.filter(x=>x.status==='No prazo'), early=arrivals.filter(x=>isEarly(x.status));
+ const late=arrivals.filter(x=>isLate(x.status)), departures=scoped.filter(x=>x.departure!==null), leftLate=departures.filter(x=>isLate(x.departureStatus));
+ const tally=(items,key='status')=>order.map(status=>items.filter(item=>item[key]===status).length);
+ const [,,earlyCritical,,lateCritical]=tally(scoped), out=tally(scoped,'departureStatus');
  const loadKey=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const notLoaded=scoped.filter(({r})=>/nao carregou/.test(loadKey(r[20])));
  const missingRecord=scoped.filter(({r})=>!r[20]||/nao registrad|sem veiculo/.test(loadKey(r[20])));
  const loaded=scoped.filter(({r})=>loadKey(r[20])==='na grua indicada');
- const by=(rows,k)=>[...group(rows,k)].filter(([name])=>name).map(([name,list])=>[name,list.length,mean(list.map(x=>x.late))])
+ const by=(rows,k)=>[...group(rows,k)].filter(([name])=>name).map(([name,list])=>[name,list.length,mean(list.map(x=>x.late)),list.filter(x=>x.status==='Atraso crítico').length])
   .sort(([a,an,am],[b,bn,bm])=>bn-an||bm-am||a.localeCompare(b,'pt-BR'));
  const prefixes=by(late,x=>x.r[3]), hours=by(late,x=>x.r[2].slice(11,13)+'h');
  const pct=(n,d)=>d?f(n/d*100)+'%':'—';
  const shortCount=(n,label)=>f(n,0)+' '+label;
  const summary='<div class="schedule-summary">'+kpis([
   ['Agendamentos',f(scoped.length,0),shortCount(scoped.length-arrivals.length,'sem chegada')],
-  ['Aderência de chegada',pct(ontime.length,arrivals.length),shortCount(ontime.length,'no prazo • ')+shortCount(early.length,'antecipadas')],
-  ['Chegadas atrasadas',f(late.length,0),'Atraso médio '+min(mean(late.map(x=>x.late)))],
-  ['Saídas atrasadas',f(leftLate.length,0),shortCount(departures.filter(x=>x.departureStatus==='No prazo').length,'no prazo • ')+
-    shortCount(departures.filter(x=>x.departureStatus==='Antecipada').length,'antecipadas • ')+shortCount(scoped.length-departures.length,'sem dados')+' • Média '+min(mean(leftLate.map(x=>x.departure)))],
+  ['Aderência de chegada',pct(ontime.length,arrivals.length),shortCount(ontime.length,'no prazo • ')+shortCount(early.length-earlyCritical,'antecipadas • ')+shortCount(earlyCritical,'antecipações críticas')],
+  ['Chegadas atrasadas',f(late.length,0),shortCount(late.length-lateCritical,'atrasos • ')+shortCount(lateCritical,'atrasos críticos')+' • Média '+min(mean(late.map(x=>x.late)))],
+  ['Saídas atrasadas',f(leftLate.length,0),shortCount(out[3],'atrasos • ')+shortCount(out[4],'críticos • ')+shortCount(out[0],'no prazo • ')+
+    shortCount(out[1],'antecipadas • ')+shortCount(out[2],'antecipações críticas • ')+shortCount(out[5],'sem dados')+' • Média '+min(mean(leftLate.map(x=>x.departure)))],
   ['Cargas sem registro',f(missingRecord.length,0),shortCount(loaded.length,'na grua • ')+shortCount(notLoaded.length,'não carregaram')]
  ])+'</div>';
- const daily=[...group(scoped,x=>x.r[0])].sort(([a],[b])=>a.localeCompare(b)).map(([day,list])=>{
-  const known=list.filter(x=>x.late!==null), inTime=known.filter(x=>x.status==='No prazo').length;
-  return [dateBr(day),f(list.length,0),f(inTime,0),f(list.filter(x=>x.status==='Atrasada').length,0),
-   f(list.filter(x=>x.status==='Antecipada').length,0),f(list.length-known.length,0),pct(inTime,known.length)];
+ const periods=key=>[...group(scoped,key)].sort(([a],[b])=>a.localeCompare(b)).map(([date,list])=>[date,tally(list)]);
+ const days=periods(x=>x.r[0]), months=periods(x=>x.r[0].slice(0,7));
+ const daily=days.map(([day,counts])=>{
+  const all=counts.reduce((a,b)=>a+b,0);
+  return [dateBr(day),f(all,0),...counts.map(v=>f(v,0)),pct(counts[0],all-counts[5])];
  });
- const rank=(title,key,list)=>panel(title,'',table([key,'Chegadas atrasadas','Atraso médio'],list.slice(0,10).map(([label,count,avg])=>[text(label),f(count,0),min(avg)])));
+ const ranked=(title,buckets,month)=>panel(title,'',labeledBars(buckets.map(([day,count])=>
+  [month?monthShort(day)+'/'+day.slice(2,4):iso(day),count]),colors,order));
+ const arrivalPlots='<div class="cycle-periods paired">'+ranked('Chegadas por mês',months,true)+ranked('Chegadas por dia',days,false)+'</div>';
+ const rank=(title,key,list)=>panel(title,'',table([key,'Atrasos','Críticos','Atraso médio'],list.slice(0,5).map(([label,count,avg,criticalCount])=>[text(label),f(count,0),f(criticalCount,0),min(avg)])));
  const indications=[...group(scoped,x=>x.r[5]??'Sem informação')].sort((a,b)=>b[1].length-a[1].length);
  const indicationColors=['#268160','#d29a31','#bb5a42','#526d8c','#8668a1','#778281'];
  let arc=0;
@@ -974,18 +1016,18 @@ function scheduleReport(){
  const topDepartures=leftLate.slice().sort((a,b)=>b.departure-a.departure).slice(0,5);
  const scale=Math.max(1,...topLate.map(x=>x.late),...topEarly.map(x=>-x.delta));
  const deviation=(v)=>v>0?'+'+hstr(v):v<0?'−'+hstr(-v):hstr(0);
- const topPanel=(title,items,kind)=>panel(title,'',table(['Prefixo','Agendado','Realizado','Delta','Minutos'],items.map(x=>{
+ const topPanel=(title,items,kind)=>panel(title,'',table(['Prefixo','Agendado','Realizado','Delta','Minutos','Faixa'],items.map(x=>{
   const departure=kind==='departure', isLate=kind!=='early';
   const planned=departure?x.r[9]:isLate?(x.r[21]??x.r[2]):x.r[2], delta=departure?x.departure:isLate?x.late:x.delta;
   const max=departure?Math.max(1,...items.map(r=>r.departure)):scale;
   const bar=`<div class="schedule-minute"><i style="width:${100*Math.abs(delta)/max}%;background:${isLate?'#b9513b':'#218465'}"></i><b>${f(Math.abs(delta))}</b></div>`;
-  return [text(x.r[3]??'Sem prefixo'),time(planned),time(x.r[departure?15:16]),deviation(delta),bar];
+  return [text(x.r[3]??'Sem prefixo'),time(planned),time(x.r[departure?15:16]),deviation(delta),bar,departure?x.departureStatus:x.status];
  }),'schedule-top'));
  const topCharts='<div class="cycle-periods paired">'+topPanel('Top 5 atrasos',topLate,'late')+topPanel('Top 5 chegadas antecipadas',topEarly,'early')+'</div>';
- const tableStatus=x=>({'Sem dados':'missing','Atrasada':'late','Antecipada':'early','No prazo':'ontime'})[x.status];
+ const tableStatus=x=>({'Sem dados':'missing','Atrasada':'late','Atraso crítico':'late-critical','Antecipada':'early','Antecipação crítica':'early-critical','No prazo':'ontime'})[x.status];
  const tableDims=[[1,'Grua','crane'],[3,'Prefixo','prefix'],[20,'Resultado da carga','load']];
  const tableControls='<div class="filters">'+select('agenda-table-status','Chegada',scheduleTableFilters.status??'',
-  [['','Todas'],['late','Só atrasadas'],['early','Só antecipadas'],['ontime','No prazo'],['missing','Sem registro de chegada']])+
+  [['','Todas'],['late','Atrasadas'],['late-critical','Atraso crítico'],['early','Antecipadas'],['early-critical','Antecipação crítica'],['ontime','No prazo'],['missing','Sem registro de chegada']])+
   tableDims.map(([i,label,key])=>select('agenda-table-'+key,label,scheduleTableFilters[key]??'',
    opts([...scoped.map(x=>x.r[i]),scheduleTableFilters[key]]))).join('')+
   select('agenda-table-source','Desvio na fonte',scheduleTableFilters.source??'',[['','Todos'],['present','Com desvio'],['missing','Sem desvio informado']])+'</div>';
@@ -1010,23 +1052,86 @@ function scheduleReport(){
  const tables=table(headings,prepared(rows),'schedule-results',i=>'arrival-'+tableStatus(rows[i]));
  const missingRows=missingRecord.slice().sort(sourceOrder);
  const missingTable=table(headings,prepared(missingRows),'schedule-results',i=>'arrival-'+tableStatus(missingRows[i]));
- return header+controls+summary+note('No prazo inclui tolerância de 10 min antes e depois da janela de chegada e da saída prevista. A aderência usa as chegadas com horário real e janela comparável.')+
-  topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
+ return header+controls+summary+note('Na chegada e na saída, até 10 min de desvio ficam no prazo. Acima de 60 min, o desvio é crítico. A aderência considera as chegadas com horário real e janela comparável.')+
+  arrivalPlots+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
   indicationPie+topPanel('Top 5 saídas atrasadas',topDepartures,'departure')+'</div>'+
-  panel('Aderência por dia','',table(['Dia','Agendamentos','No prazo','Atrasadas','Antecipadas','Sem dados','Aderência'],daily))+timing+
+  panel('Aderência por dia','',table(['Dia','Agendamentos',...order,'Aderência'],daily))+timing+
   panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager)+panel('Cargas sem registro','',missingTable)+upload;
 }
 
+const syncKinds=['klaze-integracao','max-integracao'];
+let adherenceCode='',adherenceRevision=0,adherenceFeedback='',adherenceBusy=false;
+try{adherenceCode=localStorage.getItem('torre.aderencia.codigo.v1')??'';}catch{}
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+async function adherenceKeys(code){
+ if(!/^[a-f0-9]{64}$/i.test(code))throw Error('Cole o código de 64 caracteres da sincronização.');
+ const bytes=Uint8Array.from(code.match(/../g),byte=>parseInt(byte,16)), enc=new TextEncoder();
+ const seed=await crypto.subtle.importKey('raw',bytes,'HKDF',false,['deriveBits','deriveKey']);
+ const params=info=>({name:'HKDF',hash:'SHA-256',salt:enc.encode('torre-aderencia-v1'),info:enc.encode(info)});
+ const credential=hex(new Uint8Array(await crypto.subtle.deriveBits(params('acesso'),seed,256)));
+ const path='/api/data/aderencia/'+hex(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(credential))));
+ const key=await crypto.subtle.deriveKey(params('conteudo'),seed,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ return {path,key,headers:{Authorization:'Bearer '+credential}};
+}
+async function readSyncedAdherence(code){
+ const {path,key,headers}=await adherenceKeys(code);
+ const response=await fetch(path,{headers,cache:'no-store'});
+ if(!response.ok)throw Error((await response.json()).error);
+ const bytes=new Uint8Array(await response.arrayBuffer()), revision=Number(response.headers.get('X-Revision'));
+ const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+ const sources=await new Response(new Blob([decoded]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+ if(!syncKinds.every(kind=>sources[kind]?.kind===kind&&Array.isArray(sources[kind].rows)))throw Error('As bases guardadas estão incompletas.');
+ return {sources,revision};
+}
+async function saveSyncedAdherence(code){
+ if(!syncKinds.every(kind=>adherenceFiles[kind]))throw Error('Carregue a KLAZE e a MAX antes de guardar.');
+ const {path,key,headers}=await adherenceKeys(code);
+ const data=Object.fromEntries(syncKinds.map(kind=>[kind,adherenceFiles[kind]]));
+ const zip=await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+ const nonce=crypto.getRandomValues(new Uint8Array(12));
+ const payload=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},key,zip);
+ const response=await fetch(path,{method:'PUT',headers:{...headers,'Content-Type':'application/octet-stream','If-Match':String(adherenceRevision)},body:new Blob([nonce,payload])});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error);
+ adherenceRevision=result.revision;
+}
+async function syncAdherence(action){
+ if(adherenceBusy)return;
+ adherenceBusy=true;
+ const status=main.querySelector('#adherence-status');
+ if(status)status.textContent='Sincronizando as bases…';
+ try{
+  if(action==='open'){
+   const code=(main.querySelector('#adherence-code')?.value??adherenceCode).trim();
+   const {sources,revision}=await readSyncedAdherence(code);
+   Object.assign(adherenceFiles,sources);
+   adherenceRevision=revision;
+   adherenceCode=code;
+   adherenceFeedback='Bases guardadas abertas.';
+  }else{
+   const code=adherenceCode||hex(crypto.getRandomValues(new Uint8Array(32)));
+   if(adherenceCode&&!adherenceRevision)throw Error('Abra as bases guardadas antes de atualizá-las.');
+   await saveSyncedAdherence(code);
+   adherenceCode=code;
+   adherenceFeedback='Bases guardadas. Use o mesmo código no outro aparelho.';
+  }
+  try{localStorage.setItem('torre.aderencia.codigo.v1',adherenceCode);}catch{}
+ }catch(error){adherenceFeedback=error.message;}
+ finally{adherenceBusy=false;if(nav()==='tempo'&&tempoRoute()==='aderencia')render();}
+}
 function adherenceReport(){
  const header=heading('Aderência','Integração de viagens da KLAZE para a MAX','');
  const source=adherenceFiles['klaze-integracao'], target=adherenceFiles['max-integracao'];
  const upload=(kind,label,file)=>`<label>${label}<input type="file" data-adherence-file="${kind}" accept="${kind==='max-integracao'?'.csv, .xlsx, .xlsm':'.xlsx,.xlsm'}">${file?'<small>'+text(file.name)+'</small>':''}</label>`;
- const controls=panel('Bases da integração','A MAX aceita CSV, XLSX ou XLSM. O cruzamento usa dispatchId e o resultado usa responseData.success.',
-  `<div class="filters">${upload('klaze-integracao','Base KLAZE',source)}${upload('max-integracao','Log de integração MAX',target)}</div>`+
-  '<p class="note" role="status" id="adherence-status"></p>');
+ const controls=panel('Bases da integração','Importe a KLAZE e o log MAX. Para abrir em outro aparelho, guarde as duas bases e leve o código de acesso.',
+  `<div class="filters">${upload('klaze-integracao','Base KLAZE',source)}${upload('max-integracao','Log de integração MAX',target)}</div>
+  <div class="filters"><label>Código de acesso<input id="adherence-code" value="${text(adherenceCode)}" autocomplete="off" spellcheck="false"></label>
+   <button type="button" data-adherence-sync="open">Abrir bases guardadas</button>
+   <button type="button" data-adherence-sync="save" ${source&&target?'':'disabled'}>Guardar bases</button></div>
+  <p class="note" role="status" id="adherence-status">${text(adherenceFeedback)}</p>`);
  if(!source||!target)return header+controls;
  const report=TempoCiclo.integration(source.rows,target.rows);
- const colors=['#18805d','#c97035','#75869b'], ink='#142d44';
+ const colors=['#18805d','#c97035','#75869b'];
  const labels=['Viagens integradas','Viagens com erro','Viagens não enviadas'];
  const add=(a,b)=>a.map((v,i)=>v+b[i]);
  const count=a=>a.reduce((x,y)=>x+y,0);
@@ -1037,27 +1142,17 @@ function adherenceReport(){
   months.set(month,accumulated);
   return [day,r,accumulated];
  });
- const combo=(index,title)=>{
-  const items=timeline.map(row=>row[index]), n=items.length;
-  const max=Math.max(1,...items.map(count));
-  const canvas=chart(title,el=>plot(el,max,timeline.flatMap(([day],i)=>i%Math.max(1,Math.ceil(n/10))===0?[[(i+.5)/n,iso(day)]]:[]),(c,X,Y,span)=>{
-   const w=span/n*.7;
-   items.forEach((r,i)=>{
-    let y=0;
-    r.forEach((v,j)=>{c.fillStyle=colors[j];c.fillRect(X((i+.5)/n)-w/2,Y(y+v),w,Y(y)-Y(y+v));y+=v;});
-   });
-   c.beginPath();c.strokeStyle=ink;c.lineWidth=2.5;
-   items.forEach((r,i)=>{const x=X((i+.5)/n),y=Y(rate(r)*max);if(i)c.lineTo(x,y);else c.moveTo(x,y);});
-   c.stroke();
-   items.forEach((r,i)=>{c.fillStyle=ink;c.beginPath();c.arc(X((i+.5)/n),Y(rate(r)*max),2.6,0,Math.PI*2);c.fill();});
-  },0,true));
-  return panel(title,'Barras em viagens. Linha na escala percentual à direita.',canvas+legend([...labels.map((v,i)=>[colors[i],v]),[ink,'Aderência (%)']]));
- };
+ const combo=(items,title,monthly)=>panel(title,'Totais por categoria e percentual de integração.',
+  labeledBars(items.map(([day,counts])=>[monthly?monthShort(day)+'/'+day.slice(2,4):iso(day),counts]),colors,labels,items.map(([,counts])=>rate(counts))));
  const pieces=report.reasons, failed=pieces.reduce((a,[,n])=>a+n,0);
  let offset=0;
+ const pieLabels=[];
  const pieColors=['#75869b','#c97035','#8871ac','#b55354','#4a889a','#aa842f','#637653'];
- const stops=pieces.map(([,n],i)=>{const start=offset;offset+=n/failed*100;return pieColors[i%pieColors.length]+' '+start+'% '+offset+'%';});
- const pie=failed?'<div class="integration-pie"><div role="img" aria-label="Distribuição das causas de não integração" style="background:conic-gradient('+stops.join(',')+')"></div>'+
+ const stops=pieces.map(([,n],i)=>{const start=offset;offset+=n/failed*100;
+  const angle=(start+offset)*Math.PI/100;
+  if(n/failed>=.045)pieLabels.push('<span class="pie-data-label" style="left:'+(50+33*Math.sin(angle))+'%;top:'+(50-33*Math.cos(angle))+'%">'+f(n,0)+'</span>');
+  return pieColors[i%pieColors.length]+' '+start+'% '+offset+'%';});
+ const pie=failed?'<div class="integration-pie"><div role="img" aria-label="Distribuição das causas de não integração" style="position:relative;background:conic-gradient('+stops.join(',')+')">'+pieLabels.join('')+'</div>'+
   table(['Motivo','Viagens','Participação'],pieces.map(([reason,n],i)=>['<b style="color:'+pieColors[i%pieColors.length]+'">●</b> '+text(reason),f(n,0),f(n/failed*100)+'%']))+'</div>':note('Nenhuma viagem sem integração neste recorte.');
  const invalid=report.byTalhao.slice(0,5);
  const rest=report.byTalhao.slice(5).reduce((a,[,n])=>a+n,0);
@@ -1066,9 +1161,11 @@ function adherenceReport(){
   f(invalid.reduce((a,[,n])=>a+n,0),0)+' viagens no recorte.',
   invalid.length?rankBars(invalid.map(([label,m])=>({label,m})),'m',v=>f(v,0)):note('Nenhum erro dessa categoria no recorte.'));
  const tableRows=timeline.map(([day,r,acc])=>[dateBr(day),f(count(r),0),...r.map(v=>f(v,0)),f(rate(r)*100)+'%',f(rate(acc)*100)+'%']);
- return header+controls+'<div class="cycle-periods paired">'+combo(1,'Aderência por dia')+combo(2,'Aderência acumulada no mês')+'</div>'+
+ return header+controls+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
   '<div class="cycle-periods paired">'+panel('Motivos da não integração','Inclui viagens com erro e viagens sem envio à MAX.',pie)+
   invalidTalhao+'</div>'+
+  panel('Detalhamento de dados inválidos ou obrigatórios','Mensagens da MAX agrupadas por tipo de problema.',
+   table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+
   panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows));
 }
 async function loadAdherence(input){
@@ -1081,6 +1178,13 @@ async function loadAdherence(input){
  try{
   const source=await Fonte.spreadsheet(kind,file);
   adherenceFiles[kind]=source;
+  if(syncKinds.includes(kind)){
+   adherenceFeedback='Base importada nesta sessão. Guarde as bases para abrir em outro aparelho.';
+   if(adherenceRevision&&adherenceCode){
+    try{await saveSyncedAdherence(adherenceCode);adherenceFeedback='Base atualizada nos aparelhos com este código.';}
+    catch(error){adherenceFeedback='Base importada nesta sessão. '+error.message;}
+   }
+  }
   if(nav()==='tempo'){if(kind==='tempo')truckDate='';render();}
  }catch(error){
   if(message())message().textContent=error.message+(adherenceFiles[kind]?' A última base válida continua aplicada.':'');
@@ -1248,10 +1352,11 @@ function tempoReport(){
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- for(const key of ['postos','ciclo','cadastro','analises','patio','tempo']){
+ for(const key of ['postos','ciclo','agendamento','cadastro','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
-  if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===mode);
-  else if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  const active=mode==='ciclo'&&state.cycleTab==='agendamento'?'agendamento':mode;
+  if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===active);
+  else if(key===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
  for(const link of document.querySelectorAll('.cycle-links a')){
   const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+tempoRoute());
@@ -1275,6 +1380,7 @@ main.addEventListener('click',e=>{
  const target=e.target.closest('button');
  if(!target)return;
  const d=target.dataset;
+ if(d.adherenceSync){syncAdherence(d.adherenceSync);return;}
  if(d.tempoReset!=null){tempoFilters={required:[],method:'trip'};state.page=1;render();return;}
  if(d.printReport){window.print();return;}
  if(d.goal){saveGoal(target);return;}

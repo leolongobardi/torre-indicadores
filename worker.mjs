@@ -202,9 +202,46 @@ const ensureTempo=db=>db.prepare('CREATE TABLE IF NOT EXISTS tempo_sources (id T
 const ensurePatio=db=>db.prepare('CREATE TABLE IF NOT EXISTS patio_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureLoading=db=>db.prepare('CREATE TABLE IF NOT EXISTS loading_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureFenceTypes=db=>db.prepare('CREATE TABLE IF NOT EXISTS fence_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
+const adherenceVaultLimit=1_000_000;
+async function adherenceVault(request,db,id){
+ const credential=request.headers.get('Authorization')?.slice(7)??'';
+ if(!request.headers.get('Authorization')?.startsWith('Bearer ')||!idPattern.test(credential))return fail('Código de sincronização inválido.',403);
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(credential));
+ const expected=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+ if(id!==expected)return fail('Código de sincronização inválido.',403);
+ if(!['GET','PUT'].includes(request.method))return fail('Método inválido.',405);
+ await db.prepare('CREATE TABLE IF NOT EXISTS adherence_vault (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, encrypted BLOB NOT NULL)').run();
+ if(request.method==='GET'){
+  const row=await db.prepare('SELECT revision,encrypted FROM adherence_vault WHERE id=?').bind(id).first();
+  return row?new Response(new Uint8Array(row.encrypted),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store','X-Revision':String(row.revision)}}):
+   fail('Nenhuma base guardada com este código.',404);
+ }
+ if(request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
+ const revision=request.headers.get('If-Match')??'';
+ if(!/^\d{1,12}$/.test(revision)||request.headers.get('Content-Type')!=='application/octet-stream'||!request.body)return fail('Formato de sincronização inválido.',400);
+ if(Number(request.headers.get('Content-Length'))>adherenceVaultLimit)return fail('Bases acima do limite de sincronização.',413);
+ const buffer=new Uint8Array(adherenceVaultLimit);
+ const reader=request.body.getReader();
+ let size=0;
+ for(;;){
+  const {done,value}=await reader.read();
+  if(done)break;
+  if(size+value.length>buffer.length){await reader.cancel();return fail('Bases acima do limite de sincronização.',413);}
+  buffer.set(value,size);size+=value.length;
+ }
+ if(size<30)return fail('Conteúdo de sincronização inválido.',400);
+ const version=Number(revision), payload=buffer.slice(0,size).buffer;
+ const statement=version===0?
+  db.prepare('INSERT OR IGNORE INTO adherence_vault (id,revision,encrypted) SELECT ?,1,? WHERE (SELECT COUNT(*) FROM adherence_vault)<128').bind(id,payload):
+  db.prepare('UPDATE adherence_vault SET revision=revision+1,encrypted=? WHERE id=? AND revision=?').bind(payload,id,version);
+ const result=await statement.run();
+ return result.meta.changes?json({revision:version+1}):fail('A base mudou em outro aparelho ou o limite de novos códigos foi atingido.',409);
+}
 async function api(request,env,path){
  if(path==='/api/data/versao' && request.method==='GET')return json({importacaoPublica:true,formatos:['xlsx','xlsm'],validacao:'estrutura'});
  if(!env.DB)return fail('Banco de dados do Torre Indicadores indisponível.',503);
+ const vaultMatch=path.match(/^\/api\/data\/aderencia\/([a-f0-9]{64})$/);
+ if(vaultMatch)return adherenceVault(request,env.DB,vaultMatch[1]);
  if(path==='/api/data/caminhoes')return truckRegistry(request,env.DB);
  if(path==='/api/data/meta-descarga')return fieldGoal(request,env.DB,true);
  if(path==='/api/data/meta-campo')return fieldGoal(request,env.DB);
