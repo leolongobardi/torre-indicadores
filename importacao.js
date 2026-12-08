@@ -72,7 +72,7 @@ const Fonte=(()=>{
   const names=cells.map(v=>key(v).replace(/ /g,''));
   const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
   return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
-   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao'])];
+   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data'])];
  };
  const validLogColumns=cols=>cols.slice(0,3).every(i=>i>=0);
  const csvSeparators=[',',';','\t','|'];
@@ -122,8 +122,8 @@ const Fonte=(()=>{
   let skipped=0;
   for(const row of data){
    if(!row.some(has))continue;
-   const [id,success,message,talhao]=cols.map(i=>row[i]);
-   if(val(id))rows.push([null,val(id),key(success),val(message),val(talhao)]);else skipped++;
+   const [id,success,message,talhao,stamp]=cols.map(i=>row[i]);
+   if(val(id))rows.push([day(date(val(stamp))),val(id),key(success),val(message),val(talhao)]);else skipped++;
   }
   if(!rows.length)throw Error('O CSV da MAX não tem linhas com dispatchId.');
   return make('max-integracao',file.name,rows,skipped);
@@ -228,8 +228,8 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='max-integracao'){
-     const [id,success,message,talhao]=layout.map(i=>cells[i]);
-     if(val(id))rows.push([null,val(id),key(success),val(message),val(talhao)]);else skipped++;
+     const [id,success,message,talhao,stamp]=layout.map(i=>cells[i]);
+     if(val(id))rows.push([day(date(stamp,mac)),val(id),key(success),val(message),val(talhao)]);else skipped++;
      continue;
     }
     if(kind==='tempo'){
@@ -291,8 +291,8 @@ const Fonte=(()=>{
   const raw=new TextEncoder().encode(JSON.stringify(rows));
   const digest=await crypto.subtle.digest('SHA-256',raw);
   const id=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-  let start=rows[0][0],end=start;
-  for(const r of rows){if(r[0]<start)start=r[0];if(r[0]>end)end=r[0];}
+  let start=null,end=null;
+  for(const r of rows){if(r[0]&&(!start||r[0]<start))start=r[0];if(r[0]&&(!end||r[0]>end))end=r[0];}
   return {id,kind,name,rows,skipped,start,end,imported:new Date().toISOString(),count:rows.length};
  }
  function consolidateFuel(sources){

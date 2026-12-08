@@ -1060,7 +1060,7 @@ function scheduleReport(){
 }
 
 const syncKinds=['klaze-integracao','max-integracao'];
-let adherenceCode='',adherenceRevision=0,adherenceFeedback='',adherenceBusy=false;
+let adherenceCode='',adherenceRevision=0,adherenceFeedback='',adherenceBusy=false,adherenceCatalog=[],adherenceAutoload=false;
 try{adherenceCode=localStorage.getItem('torre.aderencia.codigo.v1')??'';}catch{}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 async function adherenceKeys(code){
@@ -1073,64 +1073,110 @@ async function adherenceKeys(code){
  const key=await crypto.subtle.deriveKey(params('conteudo'),seed,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
  return {path,key,headers:{Authorization:'Bearer '+credential}};
 }
+function validAdherenceEntry(source){
+ return source&&syncKinds.includes(source.kind)&&typeof source.id==='string'&&Array.isArray(source.rows);
+}
 async function readSyncedAdherence(code){
  const {path,key,headers}=await adherenceKeys(code);
  const response=await fetch(path,{headers,cache:'no-store'});
  if(!response.ok)throw Error((await response.json()).error);
  const bytes=new Uint8Array(await response.arrayBuffer()), revision=Number(response.headers.get('X-Revision'));
  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
- const sources=await new Response(new Blob([decoded]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
- if(!syncKinds.every(kind=>sources[kind]?.kind===kind&&Array.isArray(sources[kind].rows)))throw Error('As bases guardadas estão incompletas.');
+ const contents=await new Response(new Blob([decoded]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+ const sources=Array.isArray(contents.files)?contents.files:syncKinds.map(kind=>contents[kind]).filter(Boolean);
+ if(!sources.every(validAdherenceEntry))throw Error('O catálogo de Aderência tem bases ilegíveis.');
  return {sources,revision};
 }
-async function saveSyncedAdherence(code){
- if(!syncKinds.every(kind=>adherenceFiles[kind]))throw Error('Carregue a KLAZE e a MAX antes de guardar.');
+async function saveSyncedAdherence(code,sources){
  const {path,key,headers}=await adherenceKeys(code);
- const data=Object.fromEntries(syncKinds.map(kind=>[kind,adherenceFiles[kind]]));
- const zip=await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+ const zip=await new Response(new Blob([JSON.stringify({files:sources})]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
  const nonce=crypto.getRandomValues(new Uint8Array(12));
  const payload=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},key,zip);
  const response=await fetch(path,{method:'PUT',headers:{...headers,'Content-Type':'application/octet-stream','If-Match':String(adherenceRevision)},body:new Blob([nonce,payload])});
  const result=await response.json();
  if(!response.ok)throw Error(result.error);
  adherenceRevision=result.revision;
+ adherenceCatalog=sources;
 }
-async function syncAdherence(action){
+function rememberAdherenceCode(code){
+ adherenceCode=code;
+ adherenceAutoload=true;
+ try{localStorage.setItem('torre.aderencia.codigo.v1',code);}catch{}
+}
+async function openAdherenceCatalog(code){
+ const {sources,revision}=await readSyncedAdherence(code);
+ adherenceCatalog=sources;
+ adherenceRevision=revision;
+ rememberAdherenceCode(code);
+}
+async function manageAdherence(action,value){
  if(adherenceBusy)return;
  adherenceBusy=true;
  const status=main.querySelector('#adherence-status');
- if(status)status.textContent='Sincronizando as bases…';
+ if(status)status.textContent='Atualizando catálogo de Aderência…';
+ for(const control of main.querySelectorAll('[data-adherence-file], [data-adherence-action]'))control.disabled=true;
  try{
   if(action==='open'){
-   const code=(main.querySelector('#adherence-code')?.value??adherenceCode).trim();
-   const {sources,revision}=await readSyncedAdherence(code);
-   Object.assign(adherenceFiles,sources);
-   adherenceRevision=revision;
-   adherenceCode=code;
-   adherenceFeedback='Bases guardadas abertas.';
+   const code=(value??main.querySelector('#adherence-code')?.value??adherenceCode).trim();
+   await openAdherenceCatalog(code);
+   adherenceFeedback='Catálogo aberto.';
   }else{
+   if(adherenceCode)await openAdherenceCatalog(adherenceCode);
    const code=adherenceCode||hex(crypto.getRandomValues(new Uint8Array(32)));
-   if(adherenceCode&&!adherenceRevision)throw Error('Abra as bases guardadas antes de atualizá-las.');
-   await saveSyncedAdherence(code);
-   adherenceCode=code;
-   adherenceFeedback='Bases guardadas. Use o mesmo código no outro aparelho.';
+   if(action==='import'){
+    const added=[], failed=[], working=adherenceCatalog.slice();
+    let duplicates=0;
+    for(const [kind,file] of value){
+     try{
+      const source=await Fonte.spreadsheet(kind,file);
+      const index=working.findIndex(s=>s.id===source.id&&s.kind===kind);
+      if(index>=0&&!working[index].archived){duplicates++;continue;}
+      if(index>=0)working[index]={...working[index],archived:false};
+      else working.push(source);
+      added.push(source.name);
+     }catch(e){failed.push(file.name+': '+e.message);}
+    }
+    if(added.length){
+     await saveSyncedAdherence(code,working);
+     rememberAdherenceCode(code);
+    }
+    adherenceFeedback=[added.length?f(added.length,0)+' arquivo(s) importado(s).':'',
+     duplicates?f(duplicates,0)+' duplicado(s) agrupado(s).':'',...failed].filter(Boolean).join(' ');
+   }else{
+    const source=adherenceCatalog.find(s=>s.kind+':'+s.id===value);
+    if(!source)throw Error('Base indisponível.');
+    await saveSyncedAdherence(code,adherenceCatalog.map(s=>s===source?{...s,archived:action==='archive'}:s));
+    adherenceFeedback=action==='archive'?'Base excluída da análise.':'Base restaurada.';
+   }
   }
-  try{localStorage.setItem('torre.aderencia.codigo.v1',adherenceCode);}catch{}
  }catch(error){adherenceFeedback=error.message;}
  finally{adherenceBusy=false;if(nav()==='tempo'&&tempoRoute()==='aderencia')render();}
 }
+function adherenceManager(){
+ const upload=(kind,label)=>`<label>${label}<input type="file" multiple data-adherence-file="${kind}" accept="${kind==='max-integracao'?'.csv,.xlsx,.xlsm':'.xlsx,.xlsm'}" ${adherenceBusy?'disabled':''}></label>`;
+ const files=table(['Arquivo','Base','Período','Linhas','Situação','Ação'],adherenceCatalog.map(s=>[
+  text(s.name),s.kind==='klaze-integracao'?'KLAZE':'MAX',s.start&&s.end?dateBr(s.start)+' a '+dateBr(s.end):'Sem data no arquivo',
+  f(s.count??s.rows.length,0),s.archived?'Excluída':'Ativa',
+  `<button type="button" data-adherence-action="${s.archived?'restore':'archive'}" data-adherence-id="${text(s.kind+':'+s.id)}" ${adherenceBusy?'disabled':''}>${s.archived?'Restaurar':'Excluir'}</button>`
+ ]));
+ return panel('Gerenciar importações','Cada arquivo é salvo ao importar. Leve o código para conectar outro aparelho à mesma coleção.',
+  `<div class="filters">${upload('klaze-integracao','Importar KLAZE')}${upload('max-integracao','Importar log MAX')}</div>`+files+
+  `<div class="filters"><label>Código da coleção<input id="adherence-code" value="${text(adherenceCode)}" autocomplete="off" spellcheck="false"></label>
+   <button type="button" data-adherence-action="open" ${adherenceBusy?'disabled':''}>Conectar coleção</button></div>
+  <p class="note" role="status" id="adherence-status">${text(adherenceFeedback)}</p>`);
+}
 function adherenceReport(){
  const header=heading('Aderência','Integração de viagens da KLAZE para a MAX','');
- const source=adherenceFiles['klaze-integracao'], target=adherenceFiles['max-integracao'];
- const upload=(kind,label,file)=>`<label>${label}<input type="file" data-adherence-file="${kind}" accept="${kind==='max-integracao'?'.csv, .xlsx, .xlsm':'.xlsx,.xlsm'}">${file?'<small>'+text(file.name)+'</small>':''}</label>`;
- const controls=panel('Bases da integração','Importe a KLAZE e o log MAX. Para abrir em outro aparelho, guarde as duas bases e leve o código de acesso.',
-  `<div class="filters">${upload('klaze-integracao','Base KLAZE',source)}${upload('max-integracao','Log de integração MAX',target)}</div>
-  <div class="filters"><label>Código de acesso<input id="adherence-code" value="${text(adherenceCode)}" autocomplete="off" spellcheck="false"></label>
-   <button type="button" data-adherence-sync="open">Abrir bases guardadas</button>
-   <button type="button" data-adherence-sync="save" ${source&&target?'':'disabled'}>Guardar bases</button></div>
-  <p class="note" role="status" id="adherence-status">${text(adherenceFeedback)}</p>`);
- if(!source||!target)return header+controls;
- const report=TempoCiclo.integration(source.rows,target.rows);
+ const active=adherenceCatalog.filter(s=>!s.archived);
+ const sources=kind=>active.filter(s=>s.kind===kind);
+ const klaze=sources('klaze-integracao'), max=sources('max-integracao');
+ const manager=adherenceManager();
+ const report=TempoCiclo.integration(klaze.flatMap(s=>s.rows),max.flatMap(s=>s.rows));
+ const total=report.daily.reduce((a,[,rows])=>a.map((v,i)=>v+rows[i]),[0,0,0]);
+ const all=total.reduce((a,b)=>a+b,0);
+ const cards=kpis([['Aderência acumulada',all&&max.length?f(100*total[0]/all)+'%':'—'],['Total de viagens KLAZE',f(all,0)],
+  ['Viagens integradas',max.length?f(total[0],0):'—'],['Viagens com erro',max.length?f(total[1],0):'—'],['Viagens não enviadas',max.length?f(total[2],0):'—']]);
+ if(!klaze.length||!max.length)return header+cards+note('Importe uma base KLAZE e um log MAX para calcular o relatório.')+manager;
  const colors=['#18805d','#c97035','#75869b'];
  const labels=['Viagens integradas','Viagens com erro','Viagens não enviadas'];
  const add=(a,b)=>a.map((v,i)=>v+b[i]);
@@ -1161,12 +1207,12 @@ function adherenceReport(){
   f(invalid.reduce((a,[,n])=>a+n,0),0)+' viagens no recorte.',
   invalid.length?rankBars(invalid.map(([label,m])=>({label,m})),'m',v=>f(v,0)):note('Nenhum erro dessa categoria no recorte.'));
  const tableRows=timeline.map(([day,r,acc])=>[dateBr(day),f(count(r),0),...r.map(v=>f(v,0)),f(rate(r)*100)+'%',f(rate(acc)*100)+'%']);
- return header+controls+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
+ return header+cards+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
   '<div class="cycle-periods paired">'+panel('Motivos da não integração','Inclui viagens com erro e viagens sem envio à MAX.',pie)+
   invalidTalhao+'</div>'+
   panel('Detalhamento de dados inválidos ou obrigatórios','Mensagens da MAX agrupadas por tipo de problema.',
    table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+
-  panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows));
+  panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows))+manager;
 }
 async function loadAdherence(input){
  const file=input.files?.[0];
@@ -1178,13 +1224,6 @@ async function loadAdherence(input){
  try{
   const source=await Fonte.spreadsheet(kind,file);
   adherenceFiles[kind]=source;
-  if(syncKinds.includes(kind)){
-   adherenceFeedback='Base importada nesta sessão. Guarde as bases para abrir em outro aparelho.';
-   if(adherenceRevision&&adherenceCode){
-    try{await saveSyncedAdherence(adherenceCode);adherenceFeedback='Base atualizada nos aparelhos com este código.';}
-    catch(error){adherenceFeedback='Base importada nesta sessão. '+error.message;}
-   }
-  }
   if(nav()==='tempo'){if(kind==='tempo')truckDate='';render();}
  }catch(error){
   if(message())message().textContent=error.message+(adherenceFiles[kind]?' A última base válida continua aplicada.':'');
@@ -1352,6 +1391,10 @@ function tempoReport(){
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
+ if(mode==='tempo'&&tempoRoute()==='aderencia'&&adherenceCode&&!adherenceAutoload){
+  adherenceAutoload=true;
+  queueMicrotask(()=>{if(!adherenceBusy)manageAdherence('open',adherenceCode);});
+ }
  for(const key of ['postos','ciclo','agendamento','cadastro','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
   const active=mode==='ciclo'&&state.cycleTab==='agendamento'?'agendamento':mode;
@@ -1380,7 +1423,7 @@ main.addEventListener('click',e=>{
  const target=e.target.closest('button');
  if(!target)return;
  const d=target.dataset;
- if(d.adherenceSync){syncAdherence(d.adherenceSync);return;}
+ if(d.adherenceAction){manageAdherence(d.adherenceAction,d.adherenceId);return;}
  if(d.tempoReset!=null){tempoFilters={required:[],method:'trip'};state.page=1;render();return;}
  if(d.printReport){window.print();return;}
  if(d.goal){saveGoal(target);return;}
@@ -1411,7 +1454,12 @@ main.addEventListener('click',e=>{
 },opt);
 main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-schedule-file')){loadSchedule(e.target);return;}
- if(e.target.dataset.adherenceFile){loadAdherence(e.target);return;}
+ if(e.target.dataset.adherenceFile){
+  const kind=e.target.dataset.adherenceFile;
+  if(syncKinds.includes(kind))manageAdherence('import',Array.from(e.target.files??[],file=>[kind,file]));
+  else loadAdherence(e.target);
+  return;
+ }
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
