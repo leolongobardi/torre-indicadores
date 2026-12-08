@@ -3,6 +3,7 @@
 const Fonte=(()=>{
  const fuelHeader=['data','id','transportadora','nome','prefixo','entrada cerca','entrada ionics','saida ionics','saida cerca','tempo cerca'];
  const cycleHeader=['data','id viagem','bloco','meso','talhao','grua','prefixo','modal','distancia total km','tempo logistico','tipo de operacao','inicio','fim','tempo decorrido minutos'];
+ const tempoHeader=['data','id viagem','grua','prefixo','tempo logistico','tipo de operacao','inicio','fim','tempo decorrido minutos','meta tempo minutos','tempo estimado de ciclo','distancia total km','km esperado','filtro outlier','filtro id','filtro fila critica'];
  const key=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const has=v=>v!=null&&!['','-','—'].includes(String(v).trim());
  const val=v=>has(v)?String(v).trim():null;
@@ -90,12 +91,22 @@ const Fonte=(()=>{
      const names=cells.map(key);layout=[['prefixo'],['descricao cerca'],['entrada na cerca','entrada cerca'],['saida da cerca','saida cerca']].map(aliases=>names.findIndex(n=>aliases.includes(n)));found=layout.every(i=>i>=0);
     }else if(kind==='trucks'){
      const names=cells.map(key);layout=['id da frota','operador'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
+    }else if(kind==='tempo'){
+     const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
     }else if(kind==='cycle'){
      const names=cells.map(key);layout=cycleHeader.map(k=>names.indexOf(k));
      found=layout.every(i=>i>=0);dest=names.indexOf('destino');
      layout.push(names.indexOf('modal',layout[7]+1));
     }else found=header(kind,cells);if(!found&&++scan>=25)break;continue;}
     if(!cells.some(v=>v!=null&&v!==''))continue;
+    if(kind==='tempo'){
+     const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue]=layout.map(i=>cells[i]);
+     const stamp=date(when,mac),step=num(stage);
+     if(stamp&&[1,2,3,4].includes(step)&&val(operation)){
+      rows.push([day(stamp),val(id),val(grua),val(prefix),step,val(operation),date(start,mac),date(end,mac),num(minutes),num(target),num(estimate),num(km),num(expected),val(outlier),val(idFlag),val(queue)]);
+     }else skipped++;
+     continue;
+    }
     if(kind==='trucks'){
      const [prefix,operator]=layout.map(i=>val(cells[i]));
      if(prefix && (operator||prefix.toUpperCase().startsWith('TLD')))rows.push([prefix,prefix.toUpperCase().startsWith('TLD')?'TLD':operator]);
@@ -132,6 +143,7 @@ const Fonte=(()=>{
     return make(kind,file.name,rows,skipped);
    }
   }
+  if(kind==='tempo')throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');

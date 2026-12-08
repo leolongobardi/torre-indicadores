@@ -3,7 +3,7 @@ import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const read=p=>readFile(resolve(root,p),'utf8');
-const values={'/*STYLE*/':'estilo.css','/*SCRIPT*/':'painel.js','/*ZIP*/':'vendor/jszip.min.js','/*IMPORT*/':'importacao.js','/*STORAGE*/':'bases.js','/*MANAGER*/':'gerenciar.js'};
+const values={'/*STYLE*/':'estilo.css','/*SCRIPT*/':'painel.js','/*TEMPO*/':'tempo-ciclo.js','/*ZIP*/':'vendor/jszip.min.js','/*IMPORT*/':'importacao.js','/*STORAGE*/':'bases.js','/*MANAGER*/':'gerenciar.js'};
 let html=await read('pagina.html');
 for(const [slot,path] of Object.entries(values)){
  const source=await read(path);

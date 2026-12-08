@@ -7,7 +7,7 @@ const fail=(error,status)=>json({error},status);
 const headers='id, kind, name, date_start AS start, date_end AS end, imported_at AS imported, row_count AS count, skipped';
 
 function goodMeta(s,id){
- return s?.id===id&&['fuel','cycle','fence','loading','patio'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
+ return s?.id===id&&['fuel','cycle','fence','loading','patio','tempo'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
  calendar.test(s.start)&&calendar.test(s.end)&&s.start<=s.end&&[s.count,s.skipped].every(n=>Number.isSafeInteger(n)&&n>=0)&&s.count>0&&s.count<=500000;
 }
 const chunk=(db,id,seq,encoded,stamp)=>db.prepare(
@@ -19,6 +19,8 @@ const numberCell = value => value === null || Number.isFinite(value);
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value);
 function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
+ if(kind==='tempo')return r.length===16&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
+  [1,2,3,4].includes(r[4])&&[6,7].every(i=>r[i]===null||timestamp(r[i]))&&r.slice(8,13).every(numberCell);
  if(kind==='patio')return r.length===7&&textCell(r[1])&&!!r[1]&&r.slice(2).every(numberCell)&&r.slice(2).some(Number.isFinite);
  if(kind==='loading')return r.length===8&&textCell(r[1])&&!!r[1]&&(r[2]===null||timestamp(r[2]))&&r.slice(3,7).every(numberCell)&&textCell(r[7]);
  if(kind==='fence')return r.length===5&&[1,2].every(i=>textCell(r[i])&&r[i]?.trim())&&timestamp(r[3])&&timestamp(r[4])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
@@ -61,7 +63,7 @@ async function validReport(content,source,id) {
   if(pos===input.length-1)break;
   if(input[pos++]!==',' || pos===input.length-1)return false;
  }
- return count===source.count && hasId && start===source.start && end===source.end;
+ return count===source.count && (hasId || source.kind==='tempo') && start===source.start && end===source.end;
 }
 async function update(request,db,id){
  const origin=request.headers.get('Origin');
@@ -98,7 +100,11 @@ async function update(request,db,id){
   '(SELECT COALESCE(SUM(length(content)),0) FROM source_chunks) + ? <= 192000000').bind(stamp,revision,id,content.length);
  const writes=[gate];
   writes.push(db.prepare('INSERT INTO sources SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE '+commitCondition)
-   .bind(id,['loading','fence','patio'].includes(source.kind)?'cycle':source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
+   .bind(id,['loading','fence','patio','tempo'].includes(source.kind)?'cycle':source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
+  if(source.kind==='tempo'){
+   await ensureTempo(db);
+   writes.push(db.prepare('INSERT INTO tempo_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
+  }
   if(source.kind==='patio'){
    await ensurePatio(db);
    writes.push(db.prepare('INSERT INTO patio_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
@@ -192,6 +198,7 @@ async function sourceVisibility(request,db,id,archiving){
 }
 
 // The original sources table restricts kind to fuel/cycle. This extension preserves existing catalogs.
+const ensureTempo=db=>db.prepare('CREATE TABLE IF NOT EXISTS tempo_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensurePatio=db=>db.prepare('CREATE TABLE IF NOT EXISTS patio_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureLoading=db=>db.prepare('CREATE TABLE IF NOT EXISTS loading_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureFenceTypes=db=>db.prepare('CREATE TABLE IF NOT EXISTS fence_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
@@ -205,10 +212,10 @@ async function api(request,env,path){
  if(request.method==='DELETE'&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(path==='/api/data'||request.method==='DELETE'||path.endsWith('/restaurar'))await env.DB.prepare('CREATE TABLE IF NOT EXISTS source_archive (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
  if(path==='/api/data'&&request.method==='GET'){
-  await ensureFenceTypes(env.DB);await ensureLoading(env.DB);await ensurePatio(env.DB);
+  await ensureFenceTypes(env.DB);await ensureLoading(env.DB);await ensurePatio(env.DB);await ensureTempo(env.DB);
   const [h,s]=await env.DB.batch([
    env.DB.prepare('SELECT revision FROM catalogue WHERE singleton=1'),
-   env.DB.prepare('SELECT '+headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' ELSE kind END AS kind,")+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
+   env.DB.prepare('SELECT '+headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' ELSE kind END AS kind,")+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
   return json({revision:h.results[0].revision,sources:s.results.filter(row=>!row.archived),archived:s.results.filter(row=>row.archived)});
  }
  const restore=path.endsWith('/restaurar');

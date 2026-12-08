@@ -140,3 +140,7 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .rail .cycle-links>summary{background:#285541;color:#fff;border-left:4px solid #9cdbb2;padding:9px 10px;border-radius:6px;font-size:16px;font-weight:750}
 .rail .cycle-links>details{margin-left:14px;padding-left:9px;border-left:1px solid #527162}
 .rail .cycle-links>details>summary{color:#d3e6da;font-size:14px;font-weight:600}
+.tempo-steps{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;border:1px solid #cbdad1;border-radius:7px;margin:0;padding:4px 9px 8px}
+.tempo-steps legend{font-size:.82rem;font-weight:650;color:var(--muted)}
+.filters .tempo-steps label{display:flex;align-items:center;gap:4px}
+.filters .tempo-steps input{min-width:0;min-height:0;margin:0;accent-color:#12805d}

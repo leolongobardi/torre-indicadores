@@ -50,7 +50,7 @@ let charts=[],lastCaseRows=[];
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
 const opt={signal:controller.signal};
-const nav=()=>location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
+const nav=()=>location.hash.startsWith('#tempo')?'tempo':location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
 const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${current===k}">${l}</button>`).join('')}</div>`;
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
@@ -710,9 +710,9 @@ function cycleCases(rows){
 function cycle(){
  if(state.cycleTab==='cercas')return heading('Tempos de Cerca','Importação e dias cobertos pelo rastreador','')+Gerencia.html('fence');
  if(state.cycleTab==='docs')return documentation();
- if(state.cycleTab==='meta')return heading('Ciclo florestal','Parâmetros','')+goalEditor()+goalEditor(true);
- if(state.cycleTab==='importacao')return heading('Ciclo florestal','Gerencie as planilhas do painel','Importação')+Gerencia.html('cycle');
- if(!cycleMin)return heading('Ciclo florestal','Tempo logístico por viagem','Sem dados')+emptyDashboard('Nenhuma base de ciclo','Importe uma planilha para abrir os indicadores.');
+ if(state.cycleTab==='meta')return heading('Análises Ciclo','Parâmetros','')+goalEditor()+goalEditor(true);
+ if(state.cycleTab==='importacao')return heading('Análises Ciclo','Gerencie as planilhas do painel','Importação')+Gerencia.html('cycle');
+ if(!cycleMin)return heading('Análises Ciclo','Tempo logístico por viagem','Sem dados')+emptyDashboard('Nenhuma base de ciclo','Importe uma planilha para abrir os indicadores.');
  const rows=tripFilter(), audit=data.cycle.audit;
  const displays={visao:cycleOverview,carga:loading,campoDia:fieldDay,campoSim:fieldSim,descarga:discharge,descDia:dropDay,viagens:cycleCases};
  const date=(k,l)=>`<label>${l}<input type="date" data-change="${k}" value="${state[k]}" min="${cycleMin}" max="${cycleMax}"></label>`;
@@ -720,7 +720,7 @@ function cycle(){
  const filteredRows=state.bloco?mesoRows.filter(r=>r[4]===state.bloco):mesoRows;
  const controls=`<div class="filters">${['campoDia','descDia'].includes(state.cycleTab)?dayInput('campoDia',state.campoDia):date('inicio','De')+date('fim','Até')}${select('outliers','Outliers da etapa 2',state.outliers,[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']])}${select('modal','Modal',state.modal,options(tripRows,2,'Todos'))}${select('meso','Mesorregião',state.meso,options(tripRows,3,'Todas'))}${select('bloco','Bloco',state.bloco,options(mesoRows,4,'Todos'))}${select('grua','Grua',state.grua,options(filteredRows,5,'Todas'))}${['descarga','descDia'].includes(state.cycleTab)?select('destino','Destino',state.destino,options(tripRows.filter(r=>r[13]!=null),22,'Todos')):''}<button data-reset>Limpar filtros</button></div>`;
  const dates=`${iso(cycleMin)} a ${iso(cycleMax)}/${cycleMax.slice(0,4)}`;
- return heading('Ciclo florestal','Tempo logístico por viagem, etapa e frente de operação',dates)+controls+displays[state.cycleTab](rows)+footer(
+ return heading('Análises Ciclo','Tempo logístico por viagem, etapa e frente de operação',dates)+controls+displays[state.cycleTab](rows)+footer(
   'Fontes disponíveis na aba Importação de Ciclo.',
   `<p>Foram lidas ${f(audit.rows,0)} linhas. ${f(audit.noId,0)} sem ID de viagem válido em B foram excluídas. As viagens foram consolidadas por ID e atribuídas à data da etapa 1 quando disponível.</p><p>As etapas vêm da coluna J. O tempo soma os minutos de N por etapa. O total exige as etapas 1 a 4 com tempos válidos; ${f(audit.invalidMinutes,0)} linhas com tempos negativos ou inválidos foram desconsideradas nas métricas da etapa afetada. A distância soma os valores por linha de I.</p><p>Para a grua, prevalece o registro do status Carregamento quando disponível; na ausência dele, usa-se a informação da etapa 2. Divergências no status preferencial aparecem como Múltiplas gruas. A etapa 4 reúne a descarga e os demais registros de destino listados em K.</p>`);
 }
@@ -866,19 +866,80 @@ function loadingAnalysis(){
  panel('Gruas por tempo médio de campo','Usa a grua realizada quando disponível e a programada nos demais registros.',table(['Grua',...cols],ranks.map(r=>details(r.name,r.list))))+dispersion+sim+preset+loadingOpportunities(rows,stats,names)+manager;
 }
 
+const tempoDefaults=()=>({required:[1,2,3,4],method:'trip'});
+const tempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repositorio.sources);
+let tempoFilters=tempoDefaults();
+const tempoRoute=()=>location.hash.split('/')[1]||'diario';
+const tempoSteps=['T1 Vazio','T2 Campo','T3 Carregado','T4 Fábrica'];
+const dateBr=d=>d.split('-').reverse().join('/');
+function tempoReport(){
+ const route=tempoRoute();
+ const header=heading('Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Planilhas de tempo logístico da aba MAX':'Indicadores de tempo logístico por dia','');
+ if(route==='importacao'||!tempoRows.length)return header+Gerencia.html('tempo');
+ const registry=new Map((fleet?.grid||[]).map(([prefix,operator])=>[normalizeFleet(prefix),operator]));
+ const operatorFor=prefix=>registry.get(normalizeFleet(prefix))??'Sem vínculo no cadastro';
+ const all=TempoCiclo.trips(tempoRows,{},operatorFor);
+ const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
+ const knownFlags={outlier:['Sim','Não'],id:['Com ID','Sem ID'],queue:['Com Fila Crítica','Sem Fila Crítica']};
+ const perColumn=(key,label)=>select('tempo-'+key,label,tempoFilters[key]??'',opts([...knownFlags[key],...tempoRows.map(r=>TempoCiclo.flag(r,TempoCiclo.columns[key]))]));
+ const period=(key,label)=>`<label>${label}<input type="date" data-change="tempo-${key}" value="${text(tempoFilters[key])}"></label>`;
+ const required=`<fieldset class="tempo-steps"><legend>Etapas faltantes (exigir presença)</legend>${TempoCiclo.steps.map(i=>`<label><input type="checkbox" data-change="tempo-step-${i}" ${tempoFilters.required.includes(i)?'checked':''}> T${i}</label>`).join('')}</fieldset>`;
+ const controls=`<div class="filters">${period('from','De')}${period('to','Até')}
+  ${select('tempo-grua','Grua',tempoFilters.grua??'',opts(all.map(t=>t.grua)))}
+  ${select('tempo-prefix','Prefixo',tempoFilters.prefix??'',opts(all.map(t=>t.prefix)))}
+  ${select('tempo-operator','Operador',tempoFilters.operator??'',opts(all.map(t=>t.operator)))}
+  ${perColumn('outlier','Filtro Outlier')}${perColumn('id','Filtro ID')}${perColumn('queue','Filtro Fila Crítica')}
+  ${select('tempo-method','Método de média',tempoFilters.method,[['trip','Média por viagem'],['process','Soma das médias por processo']])}
+  ${required}<button type="button" data-tempo-reset>Limpar filtros</button></div>`;
+ const trips=TempoCiclo.trips(tempoRows,tempoFilters,operatorFor);
+ const summarize=rows=>TempoCiclo.summarize(rows,tempoFilters.required,tempoFilters.method);
+ const summary=summarize(trips);
+ const byDay=[...TempoCiclo.group(trips,t=>t.day)].sort(([a],[b])=>a.localeCompare(b))
+  .map(([day,rows])=>[day,summarize(rows)]);
+ const methodNote=tempoFilters.method==='process'
+  ?'Calcula a média dos registros de cada operação dentro do dia e soma as médias para compor as etapas e o ciclo.'
+  :'Soma os registros de cada etapa por ID e calcula a média das viagens. O ciclo médio usa viagens com as quatro etapas.';
+ const caption=note('As etapas marcadas são obrigatórias. Desmarque todas para incluir qualquer combinação. Os três filtros da MAX selecionam registros antes da soma dos tempos. Os IDs com etapas faltantes são avaliados após esse recorte.');
+ const totals=kpis([['IDs no recorte',f(summary.ids,0)],['IDs completos',f(summary.complete,0)],['IDs após filtro de etapas',f(summary.selectedIds,0)],['Ciclo médio no período',hstr(summary.cycle)],['Registros sem ID incluídos',f(summary.noId,0)]]);
+ const dailyByDate=new Map(byDay);
+ if(route==='viagem'){
+  const rows=summary.selected.slice().sort((a,b)=>b.day.localeCompare(a.day)||(a.id??'').localeCompare(b.id??''));
+  const [page,pager]=pageRows(rows,30);
+  const processMode=tempoFilters.method==='process';
+  const tableRows=page.map(t=>[dateBr(t.day),text(t.id??'Sem ID'),text(t.prefix),text(t.operator),text(t.grua),
+   t.missing.length?t.missing.map(i=>'T'+i).join(', '):'Completo',...t.time.map(v=>f(v)),...t.targets.map(v=>f(v)),
+   f(t.cycle),f(t.estimate),f(t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null),
+   ...(processMode?[f(dailyByDate.get(t.day)?.cycle)]:[]),f(t.km),f(t.expected),f(t.kmDelta),
+   text([...TempoCiclo.group(t.rows,r=>r[5])].map(([op,rows])=>op.replace(/\n/g,' / ')+' '+min(rows.every(r=>r[8]==null)?null:sum(rows,8))).join(' · '))]);
+  return header+controls+caption+totals+panel('Viagens no recorte',processMode?'A referência diária é a soma das médias por processo. Os tempos por ID são os realizados.':'Tempos em minutos. Meta por etapa e estimado do ciclo usam o máximo informado por ID no recorte.',
+   table(['Data','ID','Prefixo','Operador','Grua','Etapas faltantes',...tempoSteps,...TempoCiclo.steps.map(i=>'Meta T'+i),'Ciclo','Estimado','Δ ciclo',
+    ...(processMode?['Referência diária']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager);
+ }
+ const summaryRow=(label,s)=>[label,f(s.ids,0),f(s.complete,0),f(s.selectedIds,0),...s.steps.map(v=>f(v)),f(s.cycle),f(s.estimate),
+  f(s.cycleDelta),f(s.km),f(s.expected),f(s.kmCount,0),f(s.kmDelta)];
+ const cols=['Dia','IDs','Completos','IDs após filtro',...tempoSteps,'Ciclo','Estimado','Δ ciclo','KM observado','KM esperado','IDs comparáveis KM','Δ KM'];
+ const ops=byDay.flatMap(([d,s])=>s.processes.map(o=>[dateBr(d),'T'+o.step,text(o.name.replace(/\n/g,' / ')),f(o.count,0),f(o.mean)]));
+ const operators=[...TempoCiclo.group(trips,t=>t.operator)].map(([name,rows])=>[name,summarize(rows)]).filter(([,s])=>s.selected.length)
+  .sort(([,a],[,b])=>b.selectedIds-a.selectedIds);
+ return header+controls+caption+totals+panel('Tempo e distância por dia',methodNote+' Tempos em minutos. Δ KM exige distância registrada em T1 e T3 e KM esperado.',
+  table(cols,[summaryRow('Total do período',summary),...byDay.map(([d,s])=>summaryRow(dateBr(d),s))]))+
+  panel('Tempo de ciclo por operador','Cadastro de caminhões vinculado pelo prefixo. Tempos em minutos.',table(['Operador',...cols.slice(1)],operators.map(([name,s])=>summaryRow(text(name),s))))+
+  panel('Tempo por tipo de operação','Média dos apontamentos por dia e operação, em minutos.',table(['Dia','Etapa','Operação','Apontamentos','Média (min)'],ops));
+}
+
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- for(const key of ['postos','ciclo','cadastro','analises','patio']){
+ for(const key of ['postos','ciclo','cadastro','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
   if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
  for(const link of document.querySelectorAll('.cycle-links a')){
-  const current=mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab;
+  const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+tempoRoute());
   link.toggleAttribute('data-current',current);
-  if(current){link.closest('details').open=true;document.getElementById('nav-ciclo').parentElement.open=true;}
+  if(current){link.closest('details').open=true;document.getElementById('nav-'+mode).parentElement.open=true;}
  }
- const report=mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+ const report=mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
  const activeTab=mode==='ciclo'?tabsCycle.find(([id])=>id===state.cycleTab):mode==='postos'?fuelSub.find(([id])=>id===state.fuelTab):null;
  main.innerHTML=report.replace('</header>',
   '<button class="print-button" data-print-report="1">Imprimir</button></header>')+
@@ -895,6 +956,7 @@ main.addEventListener('click',e=>{
  const target=e.target.closest('button');
  if(!target)return;
  const d=target.dataset;
+ if(d.tempoReset!=null){tempoFilters={required:[],method:'trip'};state.page=1;render();return;}
  if(d.printReport){window.print();return;}
  if(d.goal){saveGoal(target);return;}
  if(d.agenda){selectedCrane=d.agenda;openDetail('Agenda da grua '+d.agenda,agenda(tripFilter()),true);return;}
@@ -926,6 +988,14 @@ main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
+ if(k?.startsWith('tempo-')){
+  const filter=k.slice(6);
+  if(filter.startsWith('step-')){
+   const step=Number(filter.slice(5));
+   tempoFilters.required=e.target.checked?[...tempoFilters.required,step]:tempoFilters.required.filter(i=>i!==step);
+  }else tempoFilters[filter]=e.target.value;
+  state.page=1;render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
+ }
  if(k==="campoDia")selectedCrane="";
  if(!k)return;
  state[k]=e.target.value;
@@ -966,7 +1036,7 @@ if(typeof fetch==='function' && location.protocol!=='file:')fetch('/api/data/met
 if(typeof fetch==='function'&&location.protocol!=='file:')fetch('/api/data/caminhoes',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)throw Error('Cadastro indisponível.');
  fleet=await r.json();
- if(nav()==='cadastro'||nav()==='ciclo'&&state.cycleTab==='visao')render();
+ if(nav()==='cadastro'||nav()==='tempo'||nav()==='ciclo'&&state.cycleTab==='visao')render();
 }).catch(e=>{fleetError=e.message;if(nav()==='cadastro')render();});
 window.addEventListener('beforeprint',redraw,opt);
 window.addEventListener('afterprint',redraw,opt);

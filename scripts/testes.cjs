@@ -7,6 +7,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 global.JSZip=require('../vendor/jszip.min.js');
 const Fonte=require('../importacao.js');
+const TempoCiclo=require('../tempo-ciclo.js');
 const {seedSql,read}=require('./seed-sql.cjs');
 const root=path.resolve(__dirname,'..');
 const seeds=fs.existsSync(path.join(root,'seed/bases.json'))?read():[];
@@ -15,7 +16,7 @@ const context=(source)=>({
  window:{torreData:Fonte.consolidate(source),addEventListener(){},scrollTo(){}},
  document:{querySelectorAll(){return [];},getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
  location:{hash:'#postos'}, requestAnimationFrame(){},Intl,AbortController,assert,
- Fonte,Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
+ Fonte,TempoCiclo,Repositorio:{sources:source},Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
 });
 
 test('As bases iniciais preservam os indicadores e a exclusão muda só o painel correspondente',{skip:!seeds.length},()=>{
@@ -52,7 +53,7 @@ test('Menus de indicadores e importação renderizam com e sem bases',()=>{
  for(const src of [sources,[]]){
   const c=vm.createContext(context(src));
   vm.runInContext(code,c);
-  for(const [hash,heading] of [['#postos','Postos de combustível'],['#ciclo','Ciclo florestal'],['#postos/importacao','Gerenciar fuel'],['#ciclo/importacao','Gerenciar cycle']]){
+  for(const [hash,heading] of [['#postos','Postos de combustível'],['#ciclo','Análises Ciclo'],['#postos/importacao','Gerenciar fuel'],['#ciclo/importacao','Gerenciar cycle'],['#tempo/importacao','Gerenciar tempo']]){
    vm.runInContext(`location.hash=${JSON.stringify(hash)};startDashboard();`,c);
    assert(c.document.main.innerHTML.includes(heading),hash);
   }
@@ -100,12 +101,14 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  assert.equal((await (await send()).json()).sources.length,3);
  for(const [kind,row] of [
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
-  ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]]
+  ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
+  ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']]
  ]){
   const source=await Fonte.make(kind,'Arquivo novo dezembro.xlsm',[row]);
   const content=gzipSync(JSON.stringify(source.rows)).toString('base64');
   const revision=(await (await send()).json()).revision;
   assert.equal((await mutate('PUT',source.id,{revision,source,content})).status,201);
+  assert.equal((await (await send()).json()).sources.find(s=>s.id===source.id).kind,kind);
   assert.equal((await mutate('PUT',source.id,{revision,source,content})).status,409);
   assert.equal((await mutate('PUT',source.id,{revision:revision+1,source:{...source,name:'Outro nome.xlsx'},content})).status,409);
  }
@@ -142,4 +145,36 @@ test('Análises de carregamento conserva zeros, ignora ausências por etapa e si
  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
  assert.match(c.document.main.innerHTML,/Tempo de campo<\/span><strong>90,00 min/);
  assert.match(c.document.main.innerHTML,/Média após expurgo<\/span><strong>30,00 min/);
+});
+
+test('Tempo de Ciclo aplica filtros do MAX antes da soma e distingue as duas médias',()=>{
+ const row=(id,step,op,min,flag='Não',queue='Sem Fila Crítica')=>
+  ['2026-11-01',id,'G1','T-001',step,op,null,null,min,20,100,10,30,flag,id?'Com ID':'Sem ID',queue];
+ const rows=[
+  row('a',1,'Vazio',10),row('a',2,'Fila',10,'Sim','Com Fila Crítica'),
+  row('a',2,'Carregamento',20),row('a',3,'Carregado',30),row('a',4,'Fábrica',10),
+  row('b',1,'Vazio',10),row('b',2,'Carregamento',40),row('b',3,'Carregado',30),row('b',4,'Fábrica',10),
+  row(null,2,'Amarração',50),row('c',2,'Fila',100)
+ ];
+ const resolve=p=>p==='T-001'?'Operador A':'Sem vínculo';
+ const all=TempoCiclo.trips(rows,{operator:'Operador A'},resolve);
+ const steps=[1,2,3,4];
+ assert.equal(TempoCiclo.summarize(all,steps,'trip').steps[1],35);
+ assert.equal(TempoCiclo.summarize(all,steps,'process').steps[1],40);
+ assert.equal(TempoCiclo.summarize(all,[2],'trip').selectedIds,3);
+ assert.equal(TempoCiclo.summarize(all,[1],'trip').selectedIds,2);
+ assert.equal(TempoCiclo.summarize(all,[],'process').noId,1);
+ assert.equal(TempoCiclo.trips(rows,{queue:'Com Fila Crítica'},resolve)[0].time[1],10);
+ assert.equal(TempoCiclo.trips(rows,{outlier:'Não'},resolve)[0].time[1],20);
+ assert.equal(TempoCiclo.trips(rows,{id:'Sem ID'},resolve).length,1);
+ assert.equal(TempoCiclo.trips(rows,{operator:'Outro'},resolve).length,0);
+ const c=context([{kind:'tempo',id:'max',rows}]);
+ const script=fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()';
+ for(const [hash,expected] of [['#tempo/diario','Tempo e distância por dia'],['#tempo/viagem','Viagens no recorte']]){
+  c.location.hash=hash;
+  vm.runInNewContext(script,{...c});
+  assert.match(c.document.main.innerHTML,new RegExp(expected));
+  assert.match(c.document.main.innerHTML,/Filtro Fila Crítica/);
+  assert.match(c.document.main.innerHTML,/Soma das médias por processo/);
+ }
 });
