@@ -164,3 +164,35 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .schedule-top :is(td,th){white-space:nowrap}
 .schedule-minute{min-width:5rem;position:relative;isolation:isolate;text-align:right;padding:3px 5px;font-variant-numeric:tabular-nums}
 .schedule-minute i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;opacity:.20;z-index:-1}
+.schedule-summary .kpis{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.schedule-summary .kpi{padding:9px 8px}
+.schedule-summary .kpi strong{font-size:clamp(17px,2vw,29px)}
+.schedule-summary .kpi small{display:block;line-height:1.25;overflow-wrap:anywhere}
+.schedule-results{table-layout:fixed;font-size:clamp(10px,.84vw,13px);white-space:normal}
+.schedule-results :is(th,td){padding:5px 3px;text-align:center;overflow-wrap:anywhere}
+.schedule-results th{white-space:nowrap;font-size:clamp(9px,.76vw,12px)}
+.schedule-results th:nth-child(19){width:11%}
+.schedule-results th:nth-child(15){width:7%}
+.schedule-results th:nth-child(3){width:8%}
+.schedule-results .arrival-late td{background:#fbe4e2}
+.schedule-results .arrival-early td{background:#fff2c5}
+.schedule-results .arrival-ontime td{background:#e0f3e7}
+.schedule-results .arrival-missing td{background:#f3f5f7}
+@media(max-width:1100px){
+ .schedule-results,.schedule-results tbody{display:block}
+ .schedule-results thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .schedule-results tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));border-bottom:1px solid var(--line);margin-bottom:4px}
+ .schedule-results td{padding:4px 5px;text-align:left;border:0}
+ .schedule-cell::before{content:attr(data-label);display:block;color:var(--muted);font-size:9px;font-weight:650}
+ .schedule-results td.empty{grid-column:1/-1}
+}
+@media(max-width:540px){
+ .schedule-summary .kpis{gap:3px}
+ .schedule-summary .kpi{padding:5px 3px}
+ .schedule-summary .kpi span,.schedule-summary .kpi small{font-size:9px;overflow-wrap:anywhere}
+ .schedule-summary .kpi strong{font-size:15px}
+}
+.schedule-top{table-layout:fixed;font-size:clamp(10px,1.05vw,13px)}
+.schedule-top :is(td,th){padding:5px 3px}
+.schedule-top td{white-space:normal;overflow-wrap:anywhere}
+.schedule-top .schedule-minute{min-width:0}

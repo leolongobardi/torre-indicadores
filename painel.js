@@ -55,7 +55,7 @@ const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.m
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
 const panel=(title,sub,body,tools='')=>`<section class="panel"><div class="phead"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>${tools}</div>${body}</section>`;
-const table=(headers,rows,cls='')=>`<div class="tablewrap"><table class="${cls}"><thead><tr>${headers.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="empty">Nenhum registro neste recorte</td></tr>`}</tbody></table></div>`;
+const table=(headers,rows,cls='',rowClass=()=> '')=>`<div class="tablewrap"><table class="${cls}"><thead><tr>${headers.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map((row,i)=>`<tr class="${rowClass(i)}">${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="empty">Nenhum registro neste recorte</td></tr>`}</tbody></table></div>`;
 const legend=items=>`<div class="legend">${items.map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
 const heading=(title,sub,period)=>`<header class="top"><div><h1>${title}</h1><p class="sub">${sub}</p></div></header>`;
 const note=s=>`<p class="note">${s}</p>`;
@@ -911,10 +911,13 @@ function scheduleReport(){
  const header=heading('Agendamento','Aderência à janela de chegada no campo','');
  if(!scheduleRows.length)return header+upload;
  const diff=(actual,planned)=>actual&&planned?(Date.parse(actual+'Z')-Date.parse(planned+'Z'))/60000:null;
+ const tolerance=10;
+ const classify=(fromStart,fromEnd=fromStart)=>fromStart===null||fromEnd===null?'Sem dados':
+  fromEnd>tolerance?'Atrasada':fromStart<-tolerance?'Antecipada':'No prazo';
  const data=scheduleRows.map(r=>{
   const delta=diff(r[16],r[2]), late=diff(r[16],r[21]??r[2]), departure=diff(r[15],r[9]);
-  const status=late===null?'Sem dados':late>0?'Atrasada':r[21]&&delta<0?'Antecipada':'No prazo';
-  return {r,delta,late,departure,status};
+  const status=classify(delta,late);
+  return {r,delta,late,departure,status,departureStatus:classify(departure)};
  });
  const opts=values=>[['','Todos'],...[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})).map(v=>[v,v])];
  const dateInput=(key,label)=>`<label>${label}<input type="date" data-change="agenda-${key}" value="${text(scheduleFilters[key])}"></label>`;
@@ -926,7 +929,7 @@ function scheduleReport(){
   (!scheduleFilters.status||status===scheduleFilters.status)&&[[1,'crane'],[3,'truck'],[4,'person'],[5,'timing'],[7,'vehicle'],[20,'load']]
    .every(([i,k])=>!scheduleFilters[k]||r[i]===scheduleFilters[k]));
  const arrivals=scoped.filter(x=>x.late!==null), ontime=arrivals.filter(x=>x.status==='No prazo'), early=arrivals.filter(x=>x.status==='Antecipada');
- const late=arrivals.filter(x=>x.status==='Atrasada'), departures=scoped.filter(x=>x.departure!==null), leftLate=departures.filter(x=>x.departure>0);
+ const late=arrivals.filter(x=>x.status==='Atrasada'), departures=scoped.filter(x=>x.departure!==null), leftLate=departures.filter(x=>x.departureStatus==='Atrasada');
  const loadKey=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const notLoaded=scoped.filter(({r})=>/nao carregou/.test(loadKey(r[20])));
  const missingRecord=scoped.filter(({r})=>!r[20]||/nao registrad|sem veiculo/.test(loadKey(r[20])));
@@ -935,37 +938,51 @@ function scheduleReport(){
   .sort(([a,an,am],[b,bn,bm])=>bn-an||bm-am||a.localeCompare(b,'pt-BR'));
  const prefixes=by(late,x=>x.r[3]), hours=by(late,x=>x.r[2].slice(11,13)+'h');
  const pct=(n,d)=>d?f(n/d*100)+'%':'—';
- const summary=kpis([
-  ['Agendamentos',f(scoped.length,0)],['Aderência à chegada',pct(ontime.length,arrivals.length),f(arrivals.length,0)+' com janela e chegada'],
-  ['Chegadas no prazo',f(ontime.length,0)],['Chegadas atrasadas',f(late.length,0)],['Chegadas antecipadas',f(early.length,0)],
-  ['Sem dados de chegada',f(scoped.length-arrivals.length,0)],['Saídas no prazo',f(departures.length-leftLate.length,0)],
-  ['Saídas atrasadas',f(leftLate.length,0)],['Sem dados de saída',f(scoped.length-departures.length,0)],
-  ['Atraso médio de chegada',min(mean(late.map(x=>x.late)))],['Atraso médio de saída',min(mean(leftLate.map(x=>x.departure)))],
-  ['Carregou na grua indicada',f(loaded.length,0)],['Cargas sem registro',f(missingRecord.length,0)],
-  ['Não carregou',f(notLoaded.length,0)]
- ]);
+ const shortCount=(n,label)=>f(n,0)+' '+label;
+ const summary='<div class="schedule-summary">'+kpis([
+  ['Agendamentos',f(scoped.length,0),shortCount(scoped.length-arrivals.length,'sem chegada')],
+  ['Aderência de chegada',pct(ontime.length,arrivals.length),shortCount(ontime.length,'no prazo • ')+shortCount(early.length,'antecipadas')],
+  ['Chegadas atrasadas',f(late.length,0),'Atraso médio '+min(mean(late.map(x=>x.late)))],
+  ['Saídas atrasadas',f(leftLate.length,0),shortCount(departures.filter(x=>x.departureStatus==='No prazo').length,'no prazo • ')+
+    shortCount(departures.filter(x=>x.departureStatus==='Antecipada').length,'antecipadas • ')+shortCount(scoped.length-departures.length,'sem dados')+' • Média '+min(mean(leftLate.map(x=>x.departure)))],
+  ['Cargas sem registro',f(missingRecord.length,0),shortCount(loaded.length,'na grua • ')+shortCount(notLoaded.length,'não carregaram')]
+ ])+'</div>';
  const daily=[...group(scoped,x=>x.r[0])].sort(([a],[b])=>a.localeCompare(b)).map(([day,list])=>{
   const known=list.filter(x=>x.late!==null), inTime=known.filter(x=>x.status==='No prazo').length;
   return [dateBr(day),f(list.length,0),f(inTime,0),f(list.filter(x=>x.status==='Atrasada').length,0),
    f(list.filter(x=>x.status==='Antecipada').length,0),f(list.length-known.length,0),pct(inTime,known.length)];
  });
  const rank=(title,key,list)=>panel(title,'',table([key,'Chegadas atrasadas','Atraso médio'],list.slice(0,10).map(([label,count,avg])=>[text(label),f(count,0),min(avg)])));
- const countPanel=(title,header,i)=>panel(title,'',table([header,'Agendamentos'],[...group(scoped,x=>x.r[i]??'Sem informação')].sort((a,b)=>b[1].length-a[1].length).map(([label,list])=>[text(label),f(list.length,0)])));
+ const indications=[...group(scoped,x=>x.r[5]??'Sem informação')].sort((a,b)=>b[1].length-a[1].length);
+ const indicationColors=['#268160','#d29a31','#bb5a42','#526d8c','#8668a1','#778281'];
+ let arc=0;
+ const slices=indications.map(([,list],i)=>{
+  const start=arc;
+  arc+=100*list.length/scoped.length;
+  return indicationColors[i%indicationColors.length]+' '+start+'% '+arc+'%';
+ });
+ const indicationPie=panel('Momento da indicação','',indications.length?
+  '<div class="integration-pie"><div role="img" aria-label="Distribuição por momento da indicação" style="background:conic-gradient('+slices.join(',')+')"></div>'+
+  table(['Momento','Qtd.','%'],indications.map(([label,list],i)=>['<span style="color:'+indicationColors[i%indicationColors.length]+'">●</span> '+text(label),f(list.length,0),pct(list.length,scoped.length)]))+'</div>':
+  note('Nenhuma indicação no recorte.'));
  const timing=kpis([['Antecedência média',min(mean(series(scoped.map(x=>x.r),6)))],['Espera média para carregar',min(mean(series(scoped.map(x=>x.r),18)))],
   ['Sobra prevista média',min(mean(series(scoped.map(x=>x.r),11)))],['Escolhas em 1º no ranking',f(scoped.filter(x=>/^1\s*(º|°|o|de|\/|$)/i.test(x.r[8]??'')).length,0)]]);
  const time=v=>v?iso(v.slice(0,10))+' '+v.slice(11,16):'—';
- const earlyTrips=arrivals.filter(x=>x.delta<0);
+ const earlyTrips=early.slice();
  const topLate=late.slice().sort((a,b)=>b.late-a.late).slice(0,5);
  const topEarly=earlyTrips.sort((a,b)=>a.delta-b.delta).slice(0,5);
+ const topDepartures=leftLate.slice().sort((a,b)=>b.departure-a.departure).slice(0,5);
  const scale=Math.max(1,...topLate.map(x=>x.late),...topEarly.map(x=>-x.delta));
  const deviation=(v)=>v>0?'+'+hstr(v):v<0?'−'+hstr(-v):hstr(0);
- const topPanel=(title,items,isLate)=>panel(title,'',table(['Prefixo','Agendado','Realizado','Delta','Minutos'],items.map(x=>{
-  const planned=isLate?(x.r[21]??x.r[2]):x.r[2], delta=isLate?x.late:x.delta;
-  const bar=`<div class="schedule-minute"><i style="width:${100*Math.abs(delta)/scale}%;background:${isLate?'#b9513b':'#218465'}"></i><b>${f(Math.abs(delta))}</b></div>`;
-  return [text(x.r[3]??'Sem prefixo'),time(planned),time(x.r[16]),deviation(delta),bar];
+ const topPanel=(title,items,kind)=>panel(title,'',table(['Prefixo','Agendado','Realizado','Delta','Minutos'],items.map(x=>{
+  const departure=kind==='departure', isLate=kind!=='early';
+  const planned=departure?x.r[9]:isLate?(x.r[21]??x.r[2]):x.r[2], delta=departure?x.departure:isLate?x.late:x.delta;
+  const max=departure?Math.max(1,...items.map(r=>r.departure)):scale;
+  const bar=`<div class="schedule-minute"><i style="width:${100*Math.abs(delta)/max}%;background:${isLate?'#b9513b':'#218465'}"></i><b>${f(Math.abs(delta))}</b></div>`;
+  return [text(x.r[3]??'Sem prefixo'),time(planned),time(x.r[departure?15:16]),deviation(delta),bar];
  }),'schedule-top'));
- const topCharts='<div class="cycle-periods paired">'+topPanel('Top 5 atrasos',topLate,true)+topPanel('Top 5 chegadas antecipadas',topEarly,false)+'</div>';
- const tableStatus=x=>x.delta===null?'missing':x.late>0?'late':x.delta<0?'early':'ontime';
+ const topCharts='<div class="cycle-periods paired">'+topPanel('Top 5 atrasos',topLate,'late')+topPanel('Top 5 chegadas antecipadas',topEarly,'early')+'</div>';
+ const tableStatus=x=>({'Sem dados':'missing','Atrasada':'late','Antecipada':'early','No prazo':'ontime'})[x.status];
  const tableDims=[[1,'Grua','crane'],[3,'Prefixo','prefix'],[20,'Resultado da carga','load']];
  const tableControls='<div class="filters">'+select('agenda-table-status','Chegada',scheduleTableFilters.status??'',
   [['','Todas'],['late','Só atrasadas'],['early','Só antecipadas'],['ontime','No prazo'],['missing','Sem registro de chegada']])+
@@ -979,15 +996,25 @@ function scheduleReport(){
   (!scheduleTableFilters.source||(scheduleTableFilters.source==='present')===Number.isFinite(x.r[19]))&&
   tableDims.every(([i,,key])=>!scheduleTableFilters[key]||x.r[i]===scheduleTableFilters[key]));
  const [rows,pager]=pageRows(tableScope.sort(sourceOrder),25);
- const tables=table(['Dia','Grua','Janela','Prefixo','Momento','Antecedência','Situação','Saída prevista','Chegada prevista','Sobra prevista','Saída real','Desvio saída','Chegada real','Desvio da janela','Chegada','Fim da carga','Espera','Desvio na fonte','Resultado da carga'],rows.map(({r,delta,departure,status})=>[
-  dateBr(r[0]),text(r[1]),time(r[2])+(r[21]?' a '+time(r[21]):''),text(r[3]),text(r[5]),min(r[6]),text(r[7]),time(r[9]),time(r[10]),min(r[11]),
-  time(r[15]),min(departure),time(r[16]),min(delta),status,time(r[17]),min(r[18]),min(r[19]),text(r[20])
- ]));
- return header+controls+summary+note('Aderência usa as chegadas com horário real e janela comparável. Uma janela com horário único usa esse horário como limite. Com início e fim, a chegada precisa estar dentro do intervalo.')+
+ const compactTime=(value,day)=>value?(value.slice(0,10)===day?'':iso(value.slice(0,10))+' ')+value.slice(11,16):'—';
+ const compactMin=v=>f(v);
+ const labels=['Dia','Grua','Jan.','Pref.','Mom.','Ante.','Sit.','S. Prev.','C. Prev.','Sobra','S. Real','Δ S.','C. Real','Δ Jan.','Cheg.','Fim','Esp.','Δ Fonte','Carga'];
+ const fullLabels=['Dia','Grua','Janela','Prefixo','Momento da indicação','Antecedência (min)','Situação do veículo','Saída prevista','Chegada prevista','Sobra prevista (min)','Saída real','Desvio da saída (min)','Chegada real','Desvio da janela (min)','Classificação da chegada','Fim da carga','Espera (min)','Desvio na fonte (min)','Resultado da carga'];
+ const headings=labels.map((label,i)=>'<abbr title="'+text(fullLabels[i])+'">'+text(label)+'</abbr>');
+ const fields=({r,delta,departure,status})=>{
+  const at=i=>compactTime(r[i],r[0]);
+  return [iso(r[0]),r[1],at(2)+(r[21]?'–'+at(21):''),r[3],r[5],compactMin(r[6]),r[7],at(9),at(10),compactMin(r[11]),
+    at(15),compactMin(departure),at(16),compactMin(delta),status,at(17),compactMin(r[18]),compactMin(r[19]),r[20]??'Sem registro'];
+ };
+ const prepared=list=>list.map(x=>fields(x).map((value,i)=>`<span class="schedule-cell" data-label="${text(fullLabels[i])}">${text(value)}</span>`));
+ const tables=table(headings,prepared(rows),'schedule-results',i=>'arrival-'+tableStatus(rows[i]));
+ const missingRows=missingRecord.slice().sort(sourceOrder);
+ const missingTable=table(headings,prepared(missingRows),'schedule-results',i=>'arrival-'+tableStatus(missingRows[i]));
+ return header+controls+summary+note('No prazo inclui tolerância de 10 min antes e depois da janela de chegada e da saída prevista. A aderência usa as chegadas com horário real e janela comparável.')+
   topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
-  countPanel('Momento da indicação','Momento',5)+countPanel('Resultado do carregamento','Resultado',20)+'</div>'+
+  indicationPie+topPanel('Top 5 saídas atrasadas',topDepartures,'departure')+'</div>'+
   panel('Aderência por dia','',table(['Dia','Agendamentos','No prazo','Atrasadas','Antecipadas','Sem dados','Aderência'],daily))+timing+
-  panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager)+upload;
+  panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager)+panel('Cargas sem registro','',missingTable)+upload;
 }
 
 function adherenceReport(){
