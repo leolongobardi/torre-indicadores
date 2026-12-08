@@ -3,14 +3,14 @@
 body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.48 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 a{color:inherit}button,input,select{font:inherit}button,select{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #46aa85;outline-offset:2px}button:disabled{cursor:default;opacity:.45}
 .layout{display:grid;grid-template-columns:233px minmax(0,1fr);min-height:100vh}
-.rail{position:sticky;top:0;height:100dvh;background:#102d24;color:#e3f3ea;padding:26px 15px;display:flex;flex-direction:column;z-index:2}
-.brand{display:flex;align-items:center;gap:12px;margin:0 8px 45px;text-decoration:none;font-size:13px;letter-spacing:.05em;color:#b6d8c7;line-height:1.15}
+.rail{position:sticky;top:0;height:100dvh;background:#142823;color:#edf6f1;padding:26px 15px;display:flex;flex-direction:column;z-index:2}
+.brand{display:flex;align-items:center;gap:12px;margin:0 8px 25px;text-decoration:none;font-size:13px;letter-spacing:.05em;color:#b6d8c7;line-height:1.15}
 .brand strong{display:block;font-size:23px;letter-spacing:-.045em;color:#fff}
 .mark{display:flex;align-items:end;justify-content:center;gap:3px;background:#b8efd3;border-radius:10px;width:39px;height:39px;padding-bottom:9px}
 .mark i{width:5px;border-radius:1px;background:#184b38;height:10px}.mark i:nth-child(2){height:15px}.mark i:nth-child(3){height:21px}
-.rail nav{display:grid;gap:6px}
+.rail nav{display:grid;gap:3px}
 .rail nav a{display:flex;align-items:center;gap:10px;padding:12px 9px;text-decoration:none;border-radius:9px;font-size:14px;font-weight:550;color:#cae1d6;line-height:1.25}
-.rail nav a:hover{background:#214638}.rail nav a[aria-current=page]{background:#245442;color:#fff}
+
 .nav-icon{width:23px;text-align:center;font-size:20px;color:#91e2ba;flex:none}
 .rail-foot{margin:auto 8px 0;color:#9bb9ac;font-size:13px}
 main{min-width:0;padding:36px clamp(17px,3vw,45px) 52px;max-width:1700px;width:100%;margin:auto}
@@ -109,7 +109,6 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
  .field-highlights p{margin:1pt 0}
 }
 
-.rail .logistica summary{color:#e1f9ee;font-weight:750}
 .rail-toggle{align-self:flex-end;background:#285344;color:#fff;border:1px solid #78aa94;border-radius:6px;padding:1px 9px}
 .rail-minimized{grid-template-columns:49px minmax(0,1fr)}
 .rail-minimized .rail{padding-inline:6px}
@@ -118,15 +117,10 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .cycle-periods.paired{grid-template-columns:repeat(2,minmax(0,1fr))}
 .paired>.panel:has(svg){display:flex;flex-direction:column}
 .paired>.panel>.plot-scroll{margin-top:auto}
-.cycle-links summary{cursor:pointer;color:inherit;padding:.45rem}
-.cycle-links details{margin-left:.6rem}
-.cycle-links a[data-current]{background:#285b49;color:white}
 .signed-bar{height:10px;position:relative;background:linear-gradient(to right,transparent 49.8%,#888 50%,transparent 50.2%);margin:3px 0 10px}
 .signed-bar i{position:absolute;height:100%}
 @media(max-width:800px){.cycle-periods.paired{grid-template-columns:1fr}}
 .rail{overflow-y:auto}
-.rail .cycle-links details summary{padding:.45rem .2rem}
-.rail .cycle-links a{padding:.4rem .65rem}
 @media print{.cycle-periods.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.paired svg{min-width:0!important}}
 .agenda-table{table-layout:fixed;min-width:920px}
 .agenda-table :is(th,td):nth-child(-n+2){padding:5px 4px;text-align:left;font-size:13px}
@@ -137,10 +131,26 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .agenda-axis{height:34px;font-size:12px;font-variant-numeric:tabular-nums}
 .agenda-axis span{position:absolute;top:7px;transform:translateX(-50%)}
 .agenda-track{height:28px;background-color:#f1f5f2;background-image:linear-gradient(to right,#b9c9c1 1px,transparent 1px);background-size:calc(100% / 24) 100%;box-shadow:inset -1px 0 #b9c9c1}
-.rail .cycle-links>summary{background:#285541;color:#fff;border-left:4px solid #9cdbb2;padding:9px 10px;border-radius:6px;font-size:16px;font-weight:750}
-.rail .cycle-links>details{margin-left:14px;padding-left:9px;border-left:1px solid #527162}
-.rail .cycle-links>details>summary{color:#d3e6da;font-size:14px;font-weight:600}
 .tempo-steps{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;border:1px solid #cbdad1;border-radius:7px;margin:0;padding:4px 9px 8px}
 .tempo-steps legend{font-size:.82rem;font-weight:650;color:var(--muted)}
 .filters .tempo-steps label{display:flex;align-items:center;gap:4px}
 .filters .tempo-steps input{min-width:0;min-height:0;margin:0;accent-color:#12805d}
+
+.rail .logistica{border-top:1px solid #355148;padding-block:9px;margin-top:4px}
+.rail summary{list-style:none;cursor:pointer}
+.rail summary::-webkit-details-marker{display:none}
+.rail .logistica>summary{padding:6px 9px;color:#b9d5c8;font-size:.78rem;font-weight:750;letter-spacing:.045em;text-transform:uppercase}
+.rail .logistica>nav{margin-top:4px}
+.rail .cycle-links summary,.rail nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:6px;color:#dceae3;font-size:.875rem;line-height:1.35}
+.rail .cycle-links summary::after,.rail .logistica>summary::after{content:"";display:inline-block;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-left:8px}
+.rail details[open]>summary::after{transform:rotate(45deg) translateY(-2px)}
+.rail nav #nav-postos{justify-content:flex-start}
+.rail nav a:hover,.rail .cycle-links summary:hover{background:#29443a;color:#fff}
+.rail .cycle-links>summary[data-active-section]{background:#29483d;color:#e8fff3;font-weight:700}
+.rail .cycle-links :is(a,details){margin-left:10px}
+.rail .cycle-links details{border-left:1px solid #45645a;padding-left:4px}
+.rail .cycle-links details summary{color:#b9d5c8}
+.rail nav a[aria-current=page],.rail nav a[aria-current=page]:hover{background:#bcebd2;color:#123b2b;box-shadow:inset 3px 0 #39a674;font-weight:750}
+.rail nav a[aria-current=page] .nav-icon{color:inherit}
+.rail :is(summary,a,button):focus-visible{outline:2px solid #90e8bc;outline-offset:2px}
+@media(max-width:680px){.rail nav{display:grid}.rail .cycle-links summary,.rail nav a{min-height:42px}}

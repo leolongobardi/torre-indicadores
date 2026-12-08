@@ -14,7 +14,7 @@ const seeds=fs.existsSync(path.join(root,'seed/bases.json'))?read():[];
 const sources=seeds.map(({content,...s})=>({...s,rows:JSON.parse(gunzipSync(Buffer.from(content,'base64')))}));
 const context=(source)=>({
  window:{torreData:Fonte.consolidate(source),addEventListener(){},scrollTo(){}},
- document:{querySelectorAll(){return [];},getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
+ document:{querySelectorAll(){return [];},getElementById(id){return id==='main'?this.main:{setAttribute(){},removeAttribute(){},toggleAttribute(){}};},main:{innerHTML:'',addEventListener(){},querySelectorAll(){return [];}}},
  location:{hash:'#postos'}, requestAnimationFrame(){},Intl,AbortController,assert,
  Fonte,TempoCiclo,Repositorio:{sources:source},Gerencia:{html(kind){return 'Gerenciar '+kind;}},console
 });
@@ -170,7 +170,7 @@ test('Tempo de Ciclo aplica filtros do MAX antes da soma e distingue as duas mé
  assert.equal(TempoCiclo.trips(rows,{operator:'Outro'},resolve).length,0);
  const c=context([{kind:'tempo',id:'max',rows}]);
  const script=fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()';
- for(const [hash,expected] of [['#tempo/diario','Tempo e distância por dia'],['#tempo/viagem','Viagens no recorte']]){
+ for(const [hash,expected] of [['#tempo/diario','Tempo e distância por dia'],['#tempo/viagem','Tempo médio T1']]){
   c.location.hash=hash;
   vm.runInNewContext(script,{...c});
   assert.match(c.document.main.innerHTML,new RegExp(expected));
@@ -187,4 +187,27 @@ test('Aderência conta linhas, cruza recebimento pelo KLAZE e mede qualidade só
  const {total,daily}=TempoCiclo.adherence(transport,max,bridge);
  assert.deepEqual(total,{expected:4,found:2,complete:1,noId:1,missing:[1,0,1,0]});
  assert.deepEqual(daily.map(([day,s])=>[day,s.expected,s.found]),[['2026-12-01',3,2],['2026-12-02',1,0]]);
+});
+
+test('Por Caminhão recorta na meia-noite e une registros sobrepostos do mesmo prefixo',()=>{
+ const r=(prefix,start,end)=>['2026-12-01',null,null,prefix,1,'Vazio',start,end];
+ const rows=[
+  r('ABC-1','2026-11-30T22:00:00','2026-12-01T05:00:00'),
+  r('ABC1','2026-12-01T04:00:00','2026-12-01T08:00:00'),
+  r('ABC-1','2026-12-01T10:00:00','2026-12-01T11:00:00'),
+  r('ABC-1','2026-12-01T23:00:00','2026-12-02T02:00:00'),
+  r('ABC-1','2026-12-01T12:00:00',null),
+  r('DEF-2',null,null),
+  r('GHI-3','2026-12-02T00:00:00','2026-12-02T01:00:00')
+ ];
+ const trucks=TempoCiclo.truckDay(rows,'2026-12-01',p=>p.replaceAll('-',''));
+ assert.deepEqual(trucks,[
+  {prefix:'ABC-1',service:600,without:840,invalid:1},
+  {prefix:'DEF-2',service:null,without:null,invalid:1}
+ ]);
+ const c=context([{id:'max',kind:'tempo',rows}]);
+ c.location.hash='#tempo/caminhao';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.match(c.document.main.innerHTML,/type="date" required data-change="truck-date"/);
+ assert.match(c.document.main.innerHTML,/Sem serviço registrado/);
 });

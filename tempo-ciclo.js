@@ -92,6 +92,35 @@ const TempoCiclo=(()=>{
    km:average(identified.map(t=>t.km)),expected:average(identified.map(t=>t.expected)),kmDelta:average(identified.map(t=>t.kmDelta)),
    kmCount:identified.filter(t=>t.kmDelta!=null).length,processes};
  }
+ function truckDay(rows,day,truckKey){
+  const first=Date.parse(day+'T00:00:00Z');
+  const last=first+86_400_000;
+  const trucks=new Map();
+  for(const row of rows){
+   if(!row[3])continue;
+   const start=row[6]?Date.parse(row[6]+'Z'):NaN;
+   const end=row[7]?Date.parse(row[7]+'Z'):NaN;
+   const valid=Number.isFinite(start)&&Number.isFinite(end)&&end>start;
+   const overlaps=valid&&start<last&&end>first;
+   if(!overlaps&&(valid||![row[0],row[6]?.slice(0,10),row[7]?.slice(0,10)].includes(day)))continue;
+   const key=truckKey(row[3]);
+   if(!key)continue;
+   const truck=trucks.get(key)??{prefix:row[3],spans:[],invalid:0};
+   if(overlaps)truck.spans.push([Math.max(start,first),Math.min(end,last)]);
+   else truck.invalid++;
+   trucks.set(key,truck);
+  }
+  return [...trucks.values()].map(({prefix,spans,invalid})=>{
+   spans.sort((a,b)=>a[0]-b[0]);
+   let occupied=0,covered=first;
+   for(const [start,end] of spans){
+    occupied+=Math.max(0,end-Math.max(start,covered));
+    covered=Math.max(covered,end);
+   }
+   const service=spans.length?Math.round(occupied/60_000):null;
+   return {prefix,service,without:service===null?null:1440-service,invalid};
+  }).sort((a,b)=>a.prefix.localeCompare(b.prefix,'pt-BR',{numeric:true}));
+ }
  function adherence(transport,maxRows,bridge=[]){
   const receiptKey=(receipt,prefix,destination)=>{
    const raw=String(receipt??'').trim().toUpperCase();
@@ -135,6 +164,6 @@ const TempoCiclo=(()=>{
   }
   return {total,daily:[...daily].sort(([a],[b])=>a.localeCompare(b))};
  }
- return {adherence,records,trips,summarize,group,columns,flag,steps};
+ return {truckDay,adherence,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

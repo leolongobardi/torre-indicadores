@@ -867,8 +867,8 @@ function loadingAnalysis(){
 }
 
 const tempoDefaults=()=>({required:[1,2,3,4],method:'trip'});
-const tempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repositorio.sources);
-let tempoFilters=tempoDefaults();
+const hostedTempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repositorio.sources);
+let tempoFilters=tempoDefaults(),truckDate='';
 const tempoRoute=()=>location.hash.split('/')[1]||'diario';
 const tempoSteps=['T1 Vazio','T2 Campo','T3 Carregado','T4 Fábrica'];
 const dateBr=d=>d.split('-').reverse().join('/');
@@ -877,7 +877,7 @@ function adherenceReport(){
  const header=heading('Aderência','Cobertura e qualidade das viagens de Transporte na MAX','');
  const upload=(kind,label)=>`<label>${label}<input type="file" data-adherence-file="${kind}" accept=".xlsx,.xlsm"></label>`;
  const source=adherenceFiles.transporte, max=adherenceFiles.tempo;
- const rows=max?.rows??tempoRows;
+ const rows=max?.rows??hostedTempoRows;
  const controls=panel('Bases da análise','As planilhas selecionadas aqui são processadas no navegador. A aba usa o dia informado em Transporte.',
   `<div class="filters">${upload('transporte','Planilha Transporte')}${upload('tempo','Planilha com MAX e KLAZE')}</div>`+
   `<p class="note" role="status" id="adherence-status">${source?text(source.name)+' · '+f(source.count,0)+' linhas'+(source.skipped?' · '+f(source.skipped,0)+' sem dia válido':''):'Selecione a planilha Transporte.'} ${max?'MAX local: '+text(max.name):rows.length?'MAX disponível no painel.':'Selecione a planilha com a aba MAX.'}</p>`);
@@ -915,7 +915,7 @@ async function loadAdherence(input){
    adherenceFiles.klaze=await Fonte.spreadsheet('klaze-aderencia',file).catch(()=>null);
   }
   adherenceFiles[kind]=source;
-  if(nav()==='tempo'&&tempoRoute()==='aderencia')render();
+  if(nav()==='tempo'){if(kind==='tempo')truckDate='';render();}
  }catch(error){
   if(message())message().textContent=error.message+(adherenceFiles[kind]?' A última base válida continua aplicada.':'');
   for(const picker of main.querySelectorAll('[data-adherence-file]'))picker.disabled=false;
@@ -923,13 +923,37 @@ async function loadAdherence(input){
  }
 }
 
+function localMaxPicker(){
+ return panel('Base MAX neste navegador','Selecione a planilha de despacho para consultar os relatórios nesta sessão.',
+  '<input type="file" data-adherence-file="tempo" accept=".xlsx,.xlsm" aria-label="Selecionar planilha MAX"><p class="note" id="adherence-status" role="status">'+
+  (adherenceFiles.tempo?text(adherenceFiles.tempo.name):'')+'</p>');
+}
+function truckReport(rows,operatorFor){
+ const header=heading('Por Caminhão','Horas a serviço e sem serviço registrado','');
+ if(!rows.length)return header+localMaxPicker();
+ let first='',last='';
+ for(const r of rows)for(const value of [r[0],r[6]?.slice(0,10),r[7]?.slice(0,10)]){
+  if(!value)continue;
+  if(!first||value<first)first=value;
+  if(value>last)last=value;
+ }
+ const day=truckDate&&truckDate>=first&&truckDate<=last?truckDate:last;
+ const trucks=TempoCiclo.truckDay(rows,day,normalizeFleet);
+ const input=`<div class="filters"><label>Dia <input type="date" required data-change="truck-date" min="${first}" max="${last}" value="${day}"></label></div>`;
+ const body=trucks.map(t=>[text(t.prefix),text(operatorFor(t.prefix)),hstr(t.service),hstr(t.without),f(t.invalid,0)]);
+ return header+input+'<section class="panel">'+table(['Prefixo','Operador','A serviço','Sem serviço registrado','Apontamentos sem intervalo válido'],body)+
+  note('Cada linha mostra um caminhão com registro no dia. A serviço soma os intervalos de início e fim da MAX dentro das 24h, incluindo as filas registradas. Intervalos sobrepostos contam uma vez. Sem serviço registrado é o restante do dia. O traço indica ausência de intervalo válido.')+'</section>';
+}
 function tempoReport(){
  const route=tempoRoute();
  if(route==='aderencia')return adherenceReport();
- const header=heading('Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Planilhas de tempo logístico da aba MAX':'Indicadores de tempo logístico por dia','');
- if(route==='importacao'||!tempoRows.length)return header+Gerencia.html('tempo');
+ const tempoRows=adherenceFiles.tempo?.rows??hostedTempoRows;
  const registry=new Map((fleet?.grid||[]).map(([prefix,operator])=>[normalizeFleet(prefix),operator]));
  const operatorFor=prefix=>registry.get(normalizeFleet(prefix))??'Sem vínculo no cadastro';
+ if(route==='caminhao')return truckReport(tempoRows,operatorFor);
+ const header=heading('Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Planilhas de tempo logístico da aba MAX':'Indicadores de tempo logístico por dia','');
+ if(route==='importacao')return header+localMaxPicker()+Gerencia.html('tempo');
+ if(!tempoRows.length)return header+localMaxPicker();
  const all=TempoCiclo.trips(tempoRows,{},operatorFor);
  const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
  const knownFlags={outlier:['Sim','Não'],id:['Com ID','Sem ID'],queue:['Com Fila Crítica','Sem Fila Crítica']};
@@ -963,9 +987,10 @@ function tempoReport(){
    f(t.cycle),f(t.estimate),f(t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null),
    ...(processMode?[f(dailyByDate.get(t.day)?.cycle)]:[]),f(t.km),f(t.expected),f(t.kmDelta),
    text([...TempoCiclo.group(t.rows,r=>r[5])].map(([op,rows])=>op.replace(/\n/g,' / ')+' '+min(rows.every(r=>r[8]==null)?null:sum(rows,8))).join(' · '))]);
-  return header+controls+caption+totals+panel('Viagens no recorte',processMode?'A referência diária é a soma das médias por processo. Os tempos por ID são os realizados.':'Tempos em minutos. Meta por etapa e estimado do ciclo usam o máximo informado por ID no recorte.',
-   table(['Data','ID','Prefixo','Operador','Grua','Etapas faltantes',...tempoSteps,...TempoCiclo.steps.map(i=>'Meta T'+i),'Ciclo','Estimado','Δ ciclo',
-    ...(processMode?['Referência diária']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager);
+  const stageCards=kpis(summary.steps.map((value,i)=>['Tempo médio T'+(i+1),min(value)]));
+  return header+controls+caption+totals+stageCards+'<section class="panel">'+
+   table(['Data','ID','Prefixo','Operador','Grua','Etapas faltantes',...tempoSteps,...TempoCiclo.steps.map(i=>'Meta T'+i),'Ciclo (min)','Estimado (min)','Δ ciclo (min)',
+    ...(processMode?['Referência diária (min)']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager+'</section>';
  }
  const summaryRow=(label,s)=>[label,f(s.ids,0),f(s.complete,0),f(s.selectedIds,0),...s.steps.map(v=>f(v)),f(s.cycle),f(s.estimate),
   f(s.cycleDelta),f(s.km),f(s.expected),f(s.kmCount,0),f(s.kmDelta)];
@@ -984,11 +1009,12 @@ function render(focusSearch=false,caret=null){
  const mode=nav();
  for(const key of ['postos','ciclo','cadastro','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
-  if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===mode);
+  else if(key===mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
  for(const link of document.querySelectorAll('.cycle-links a')){
   const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+tempoRoute());
-  link.toggleAttribute('data-current',current);
+  if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   if(current){link.closest('details').open=true;document.getElementById('nav-'+mode).parentElement.open=true;}
  }
  const report=mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
@@ -1041,6 +1067,10 @@ main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
+ if(k==='truck-date'){
+  if(e.target.value&&e.target.validity.valid)truckDate=e.target.value;
+  render();main.querySelector('[data-change="truck-date"]')?.focus();return;
+ }
  if(k?.startsWith('tempo-')){
   const filter=k.slice(6);
   if(filter.startsWith('step-')){
