@@ -210,3 +210,17 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 @media print{
  .report-private,.report-actions,details:has(.report-private){display:none!important}
 }
+.schedule-multi{position:relative;align-self:end;z-index:1}
+.schedule-multi summary{cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:#fff}
+.schedule-multi>div{position:absolute;top:100%;left:0;background:#fff;border:1px solid var(--line);box-shadow:0 4px 14px #18292724;border-radius:7px;padding:9px 12px;min-width:190px}
+.filters .schedule-multi label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.schedule-multi input[type="checkbox"]{min-height:0;height:auto;width:auto}
+.schedule-results th:nth-child(1){width:3.6%}
+.schedule-results th:nth-child(2){width:5%}
+.schedule-results th:nth-child(5),.schedule-results th:nth-child(7){width:5.6%}
+.schedule-results th:nth-child(15){width:8.5%}
+.schedule-results th:nth-child(19){width:15%}
+@media(min-width:1101px){
+ .schedule-results :is(td,th){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .schedule-results td .schedule-cell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
