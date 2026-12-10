@@ -103,7 +103,8 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
   ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
-  ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']]
+  ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']],
+  ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']]
  ]){
   const source=await Fonte.make(kind,'Arquivo novo dezembro.xlsm',[row]);
   const content=gzipSync(JSON.stringify(source.rows)).toString('base64');
@@ -239,23 +240,33 @@ test('Por Caminhão recorta na meia-noite e une registros sobrepostos do mesmo p
 });
 
 
-test('Peso Desvio usa o melhor peso por local e dia e preserva blocos sem talhão',()=>{
+test('Peso Desvio separa os recortes e soma o impacto abaixo de 38 t uma vez por carga',()=>{
  const rows=[
-  ['2026-12-08','r1','T1','B1',40,'D1'],['2026-12-08','r2','T1','B1',38,'D1'],
-  ['2026-12-09','r3','T1','B1',46,'D1'],['2026-12-09','r4',null,'B1',40,'D1']
+  ['2026-12-08','r1','T1','B1',40,'D1'],['2026-12-08','r2','T1','B1',30,'D1'],
+  ['2026-12-09','r3','T1','B1',37,'D1'],['2026-12-09','r4',null,'B1',36,'D1','G2'],
+  ['2026-12-09','r5','T2','B2',38,'D1','G3']
  ];
  const entity={id:'pesos',kind:'realizado',rows};
- const c=context([entity,{...entity,id:'reimportado'}]);
- c.location.hash='#realizado/peso';
+ const reimport={id:'novo',kind:'realizado',rows:[['2026-12-08','r2','T1','B1',30,'D1','G1']]};
  const source=fs.readFileSync(path.join(root,'painel.js'),'utf8')
-  .replace("let weightDay='';","let weightDay='2026-12-09';")
-  .replace(/}\s*$/,"globalThis.weights=weightSummary(weightRows);}");
- vm.runInNewContext(source+';startDashboard()',c);
- assert.deepEqual(Array.from(c.weights.observations,o=>o.gap),[0,200,0,0]);
- assert.deepEqual(Array.from(c.weights.locations,r=>r.name),['Talhão T1','Bloco B1']);
- assert.equal(c.weights.locations[0].widest.day,'2026-12-08');
- const html=c.document.main.innerHTML;
- assert.match(html,/Peso Desvio/);
- assert.match(html,/03\/12\/2026 a 09\/12\/2026/);
- assert.match(html,/Gerenciar realizado/);
+  .replace("const weightFilters={dia:'',inicio:'',fim:''};","const weightFilters={dia:'2026-12-09',inicio:'2026-12-07',fim:'2026-12-09'};");
+ for(const [route,impact] of [['peso','11,00'],['diario','3,00']]){
+  const c=context([entity,reimport]);
+  c.location.hash='#realizado/'+route;
+  vm.runInNewContext(source+';startDashboard()',c);
+  const html=c.document.main.innerHTML;
+  assert.ok(html.includes('Impacto total · '+impact+' t'));
+  assert.match(html,/Faixas de peso das cargas/);
+  assert.match(html,/Regras de cálculo[\s\S]*Gerenciar realizado/);
+  assert.doesNotMatch(html,/Dispersão de peso|Faixas abaixo do melhor peso/);
+  if(route==='peso'){
+   assert.match(html,/data-change="peso-inicio".*data-change="peso-fim"/);
+   assert.match(html,/Grua: <strong>G1 · 8,00 t/);
+  }else{
+   assert.match(html,/Peso Desvio Diário/);
+   assert.match(html,/data-change="peso-dia"/);
+   assert.doesNotMatch(html,/data-change="peso-inicio"/);
+   assert.match(html,/Grua: <strong>G2 · 2,00 t/);
+  }
+ }
 });

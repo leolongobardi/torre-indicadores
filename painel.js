@@ -50,7 +50,7 @@ let charts=[],lastCaseRows=[],exportingReport=false;
 const controller=new AbortController();
 window.stopTorreDashboard=()=>controller.abort();
 const opt={signal:controller.signal};
-const nav=()=>location.hash.startsWith('#realizado')?'realizado':location.hash.startsWith('#tempo')?'tempo':location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
+const nav=()=>location.hash==='#realizado/diario'?'realizadoDia':location.hash.startsWith('#realizado')?'realizado':location.hash.startsWith('#tempo')?'tempo':location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
 const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${current===k}">${l}</button>`).join('')}</div>`;
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
@@ -1595,21 +1595,23 @@ function tempoReport(){
 
 }
 
-const weightBands=['Igual ao melhor','Até 1 t abaixo','Mais de 1 a 2 t abaixo','Mais de 2 a 5 t abaixo','Mais de 5 t abaixo'];
-const weightColors=['#167b55','#408b98','#5476ad','#b97335','#ad4652'];
+const weightLimit=3800, weightFloor=3600;
+const weightBands=['Abaixo de 36 t','No limite · 36 a 38 t','Acima de 38 t'];
+const weightColors=['#ad4652','#167b55','#b97335'];
 const weightStats=weights=>weights.reduce(([low,high],v)=>[Math.min(low,v),Math.max(high,v)],[Infinity,-Infinity]);
-const weightBand=gap=>gap===0?0:gap<=100?1:gap<=200?2:gap<=500?3:4;
+const weightBand=weight=>weight<weightFloor?0:weight<=weightLimit?1:2;
+const weightImpact=weight=>Math.max(0,weightLimit-weight);
 const weightNumber=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const tonnes=v=>v==null?'—':weightNumber.format(v)+' t';
 const shiftDay=(day,shift)=>new Date(Date.parse(day+'T00:00:00Z')+shift*86_400_000).toISOString().slice(0,10);
-let weightDay='';
+const weightFilters={dia:'',inicio:'',fim:''};
 const weightRows=(()=>{
  const unique=new Map();
  for(const source of Repositorio.sources.filter(s=>s.kind==='realizado')){
   source.rows.forEach((r,i)=>{
    const key=r[1]?JSON.stringify([r[1],r[5]]):JSON.stringify([source.id,i]);
    const talhao=r[2], bloco=r[3], name=talhao?'Talhão '+talhao:'Bloco '+bloco;
-   unique.set(key,{day:r[0],talhao,bloco,name,weight:Math.round(r[4]*100)});
+   unique.set(key,{day:r[0],talhao,bloco,name,grua:r[6]??unique.get(key)?.grua,weight:Math.round(r[4]*100)});
   });
  }
  return [...unique.values()];
@@ -1617,7 +1619,7 @@ const weightRows=(()=>{
 
 function weightSummary(rows){
  const byLocation=group(rows,r=>r.name);
- const locations=[], observations=[];
+ const locations=[];
  for(const [name,items] of byLocation){
   const byDay=group(items,r=>r.day);
   const days=[];
@@ -1626,50 +1628,45 @@ function weightSummary(rows){
    const [worst,best]=weightStats(list.map(r=>r.weight));
    low=Math.min(low,worst);high=Math.max(high,best);
    days.push({day,best,worst,gap:best-worst,count:list.length});
-   for(const {weight} of list)observations.push({weight,best,gap:best-weight});
   }
   const avg=sum(items,'weight')/items.length;
   const deviation=Math.sqrt(items.reduce((a,r)=>a+(r.weight-avg)**2,0)/items.length);
   const widest=days.filter(r=>r.count>1).sort((a,b)=>b.gap-a.gap||b.day.localeCompare(a.day))[0];
   locations.push({name,low,high,widest,deviation,count:items.length});
  }
- return {locations,observations};
+ return locations;
 }
 
-function weightScatter(observations){
- const [low,high]=weightStats(observations.map(r=>r.weight/100));
- const floor=Math.floor(low/5)*5, ceiling=Math.max(floor+5,Math.ceil(high/5)*5);
- const labels=Array.from({length:5},(_,i)=>[i/4,f(floor+(ceiling-floor)*i/4,0)]);
- return chart('Dispersão da carga pesada em relação à melhor carga do talhão no dia',el=>plot(el,ceiling,labels,(c,X,Y)=>{
-  c.strokeStyle='#50695d';c.setLineDash([4,3]);c.beginPath();c.moveTo(X(0),Y(floor));c.lineTo(X(1),Y(ceiling));c.stroke();c.setLineDash([]);
-  c.globalAlpha=.45;
-  for(const r of observations){
-   c.fillStyle=weightColors[weightBand(r.gap)];c.beginPath();
-   c.arc(X((r.best/100-floor)/(ceiling-floor)),Y(r.weight/100),2.4,0,2*Math.PI);c.fill();
-  }
- },floor))+legend(weightBands.map((label,i)=>[weightColors[i],label]));
+function weightHighlights(rows,daily){
+ const total=rows.reduce((acc,r)=>acc+weightImpact(r.weight),0);
+ const highlights=[['talhao','Talhão'],['bloco','Bloco'],['grua','Grua']].map(([field,label])=>{
+  const ranked=[...group(rows.filter(r=>r[field]),r=>r[field])].map(([name,list])=>{
+   const below=list.filter(r=>r.weight<weightLimit);
+   return {name,impact:below.reduce((acc,r)=>acc+weightImpact(r.weight),0),affected:below.length,total:list.length};
+  }).filter(r=>r.impact>0).sort((a,b)=>b.impact-a.impact||b.affected-a.affected||a.name.localeCompare(b.name,'pt-BR'));
+  const best=ranked[0];
+  return '<li>'+label+': '+(best?'<strong>'+text(best.name)+' · '+tonnes(best.impact/100)+'</strong> · '+
+   f(best.affected,0)+' de '+f(best.total,0)+' cargas abaixo de 38 t':'Sem impacto atribuído')+'</li>';
+ }).join('');
+ return panel(daily?'Destaques do dia':'Destaques do período','',
+  '<p><strong>Impacto total · '+tonnes(total/100)+'</strong></p><ul class="weight-highlights">'+highlights+'</ul>')
+  .replace('class="panel"','class="panel field-highlights"');
 }
-
-function weightSection(title,period,rows,weekly=false){
- const header='<header class="weight-period"><h2>'+title+'</h2><p>'+period+'</p></header>';
- if(!rows.length)return header+panel('Cargas no período','',note('Nenhuma carga com peso e talhão ou bloco para este período.'));
- const {locations,observations}=weightSummary(rows);
- const gaps=Array(weightBands.length).fill(0);
- for(const r of observations)gaps[weightBand(r.gap)]++;
+function weightSection(rows,weekly=false){
+ if(!rows.length)return panel('Cargas no período','',note('Nenhuma carga com peso e talhão ou bloco para este período.'));
+ const locations=weightSummary(rows);
+ const bands=weightBands.map((label,i)=>({label,m:0,color:weightColors[i]}));
+ for(const r of rows)bands[weightBand(r.weight)].m++;
  const eligible=locations.filter(r=>r.count>=2);
  const deviations=eligible.slice().sort((a,b)=>b.deviation-a.deviation||b.count-a.count).slice(0,10);
  const largest=eligible.filter(r=>r.widest?.gap>0).sort((a,b)=>b.widest.gap-a.widest.gap||b.count-a.count).slice(0,5);
  const cards=kpis([
   ['Cargas analisadas',f(rows.length,0)],['Talhões',f(locations.filter(r=>r.name.startsWith('Talhão ')).length,0)],
   ['Blocos sem talhão',f(locations.filter(r=>r.name.startsWith('Bloco ')).length,0)],
-  ['Peso médio',tonnes(sum(rows,'weight')/rows.length/100)],['Maior peso',tonnes(Math.max(...locations.map(r=>r.high))/100)],
-  ['Diferença média para o melhor do dia',tonnes(sum(observations,'gap')/observations.length/100)]
+  ['Peso médio',tonnes(sum(rows,'weight')/rows.length/100)],['Maior peso',tonnes(Math.max(...locations.map(r=>r.high))/100)]
  ]);
- const pair=(a,b)=>'<div class="cycle-periods paired">'+a+b+'</div>';
- const scatterPlot=panel('Dispersão de peso','Eixo horizontal: melhor peso do local no dia. Eixo vertical: peso de cada carga. Ambos em toneladas.',weightScatter(observations));
- const bandRows=gaps.map((n,i)=>({label:weightBands[i],m:n,color:weightColors[i]}));
- const bands=panel('Faixas abaixo do melhor peso do dia','A referência é recalculada a cada dia para cada talhão, ou para o bloco quando falta talhão.',
-  rankBars(bandRows,'m',n=>f(n,0)+' · '+f(100*n/rows.length)+'%'));
+ const bandChart=panel('Faixas de peso das cargas','Quantidade de cargas e participação em cada faixa de peso registrado.',
+  rankBars(bands,'m',n=>f(n,0)+' · '+f(100*n/rows.length)+'%'));
  const deviation=panel('Maiores desvios padrão por local','Desvio padrão populacional do peso no período, com pelo menos duas cargas.',
   deviations.length?rankBars(deviations.map(r=>({label:r.name+' · '+f(r.count,0)+' cargas',m:r.deviation/100})),'m',tonnes):note('Nenhum local com pelo menos duas cargas.'));
  const top=panel('Top 5 diferenças de peso',weekly?'Maior diferença entre cargas do mesmo local e dia. O desvio padrão e a faixa consideram todo o período.':
@@ -1677,28 +1674,41 @@ function weightSection(title,period,rows,weekly=false){
   largest.length?table(['Local',...(weekly?['Dia da maior diferença']:[]),'Cargas no período','Melhor no dia','Menor no dia','Diferença','Desvio padrão',...(weekly?['Faixa no período']:[])],
    largest.map(r=>[text(r.name),...(weekly?[iso(r.widest.day)]:[]),f(r.count,0),tonnes(r.widest.best/100),tonnes(r.widest.worst/100),
     tonnes(r.widest.gap/100),tonnes(r.deviation/100),...(weekly?[tonnes(r.low/100)+' a '+tonnes(r.high/100)]:[])])):note('Nenhuma diferença de peso entre cargas do mesmo local e dia.'));
- return header+cards+pair(scatterPlot,bands)+deviation+top;
+ return weightHighlights(rows,!weekly)+cards+bandChart+deviation+top;
 }
 
-function weightReport(){
+function weightRules(){
+ return panel('Regras de cálculo','',`<ul class="weight-rules">
+  <li>Usamos Dia e Volume (peso em toneladas, com duas casas decimais). Entram cargas com peso positivo e talhão ou bloco informado. Ocorrências repetidas com o mesmo recebimento e destino contam uma vez.</li>
+  <li>O impacto de cada carga é 38 t menos o peso registrado. Cargas com 38 t ou mais têm impacto zero. O impacto total soma as diferenças positivas de todas as cargas do recorte.</li>
+  <li>Em cada dimensão mostramos o talhão, o bloco e a grua com maior soma de impacto. Uma mesma carga pode contribuir para os três destaques, mas entra só uma vez no total. Cargas sem identificação naquela dimensão entram no total geral.</li>
+  <li>Faixas pelo peso registrado: abaixo de 36 t, de 36 t a 38 t (inclusive) e acima de 38 t. A participação é a quantidade da faixa dividida pelo total de cargas analisadas.</li>
+  <li>O desvio padrão populacional usa os pesos de todo o recorte, com no mínimo duas cargas por local. O Top 5 usa a maior diferença entre o maior e o menor peso no mesmo local e dia. Nessas análises, usamos o talhão e, quando vazio, o bloco.</li>
+ </ul>`);
+}
+function weightReport(daily=false){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
- const yesterday=shiftDay(today,-1), day=weightDay||yesterday, from=shiftDay(day,-6);
- const days=Array.from({length:7},(_,i)=>shiftDay(from,i));
- const weekly=weightRows.filter(r=>r.day>=from&&r.day<=day), byDay=group(weekly,r=>r.day);
- const calendar=weekly.length?panel('Pesos por dia','Uma linha para cada dia da janela de sete dias.',
-  table(['Dia','Cargas','Peso médio','Menor peso','Maior peso'],days.map(d=>{
-   const weights=(byDay.get(d)??[]).map(r=>r.weight/100);
-   const [low,high]=weights.length?weightStats(weights):[null,null];
-   return [dateBr(d),f(weights.length,0),tonnes(mean(weights)),tonnes(low),tonnes(high)];
+ const yesterday=shiftDay(today,-1);
+ const day=weightFilters.dia||yesterday, from=daily?day:weightFilters.inicio||shiftDay(yesterday,-6), to=daily?day:weightFilters.fim||yesterday;
+ const input=(label,key,value)=>`<label>${label} <input type="date" required data-change="peso-${key}" value="${value}"></label>`;
+ const controls=daily?dayInput('peso-dia',day):input('De','inicio',from)+input('Até','fim',to);
+ const rows=weightRows.filter(r=>r.day>=from&&r.day<=to);
+ const calendar=!daily&&rows.length?panel('Pesos por dia','',
+  table(['Dia','Cargas','Peso médio','Menor peso','Maior peso'],[...group(rows,r=>r.day)].sort(([a],[b])=>a.localeCompare(b)).map(([date,list])=>{
+   const weights=list.map(r=>r.weight/100);
+   const [low,high]=weightStats(weights);
+   return [dateBr(date),f(weights.length,0),tonnes(mean(weights)),tonnes(low),tonnes(high)];
   }))):'';
- return heading('Peso Desvio','Peso das cargas por talhão ou bloco, em toneladas','')+
-  '<div class="filters">'+dayInput('peso-dia',day)+'</div>'+
-  weightSection(day===yesterday?'Dia anterior':'Dia selecionado',dateBr(day),byDay.get(day)??[])+
-  weightSection('Últimos 7 dias',dateBr(from)+' a '+dateBr(day),weekly,true)+calendar+
-  '<footer class="report-private">'+Gerencia.html('realizado')+'</footer>';
+ const title=daily?'Peso Desvio Diário':'Peso Desvio';
+ const period=daily?dateBr(day):dateBr(from)+' a '+dateBr(to);
+ return heading(title,daily?'Análise de um dia':'Análise do intervalo selecionado','')+
+  '<div class="filters">'+controls+'</div>'+
+  '<header class="weight-period"><h2>'+(daily?'Dia selecionado':'Período selecionado')+'</h2><p>'+period+'</p></header>'+
+  (from>to?note('A data inicial deve ser anterior ou igual à data final.'):weightSection(rows,!daily)+calendar)+
+  weightRules()+'<footer class="report-private">'+Gerencia.html('realizado')+'</footer>';
 }
 
-const reportFor=mode=>mode==='realizado'?weightReport():mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
+const reportFor=mode=>mode==='realizadoDia'?weightReport(true):mode==='realizado'?weightReport():mode==='tempo'?tempoReport():mode==='patio'?patioAnalysis():mode==='analises'?loadingAnalysis():mode==='cadastro'?trucks():mode==='ciclo'?cycle():fuel();
 function exportReportHtml(){
  const previousCharts=charts, previousCases=lastCaseRows;
  const snapshot=document.createElement('main');
@@ -1750,7 +1760,7 @@ function render(focusSearch=false,caret=null){
   adherenceAutoload=true;
   queueMicrotask(()=>{if(!adherenceBusy)manageAdherence('open',adherenceCode);});
  }
- for(const key of ['postos','ciclo','agendamento','agendamentoDia','cadastro','realizado','analises','patio','tempo']){
+ for(const key of ['postos','ciclo','agendamento','agendamentoDia','cadastro','realizado','realizadoDia','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
   const active=mode==='ciclo'&&scheduleViews[state.cycleTab]?state.cycleTab:mode;
   if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===active);
@@ -1821,9 +1831,9 @@ main.addEventListener('change',e=>{
  if(e.target.hasAttribute('data-truck-file')){importTrucks(e.target);return;}
  if(e.target.dataset.sourceKind){Gerencia.add(e.target,atualizarTorre);return;}
  const k=e.target.dataset.change;
- if(k==='peso-dia'){
-  if(e.target.value&&e.target.validity.valid)weightDay=e.target.value;
-  render();main.querySelector('[data-change="peso-dia"]')?.focus();return;
+ if(k?.startsWith('peso-')){
+  if(e.target.value&&e.target.validity.valid)weightFilters[k.slice(5)]=e.target.value;
+  render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
  }
  if(k?.startsWith('aderencia-')){
   adherenceFilters[k.slice('aderencia-'.length)]=e.target.value;
