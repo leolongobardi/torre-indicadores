@@ -948,6 +948,7 @@ function loadingAnalysis(){
 
 const tempoDefaults=()=>({required:[1,2,3,4],method:'trip'});
 const hostedTempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repositorio.sources);
+const currentTempoRows=()=>adherenceFiles.tempo?.rows??hostedTempoRows;
 let tempoFilters=tempoDefaults(),truckDate='',truckOperator='';
 const tempoDayFilters={carga:{},descarga:{}};
 let tempoAgenda=null;
@@ -1288,6 +1289,45 @@ function adherenceUnsent(rows){
   rankBars(patterns,'m',v=>f(v,0)+' · '+percent(v))+legacy+
   (concentrations.length?table(['Campo','Maiores concentrações','Viagens','% dos não enviados'],concentrations):''));
 }
+function stageCoverageChart(items,periodLabel){
+ const left=40, cell=136, width=left+cell*items.length, top=22, base=166;
+ const y=ratio=>base-(base-top)*ratio;
+ const labels=TempoCiclo.steps.map(step=>'T'+step);
+ const percent=ratio=>f(100*ratio)+'%';
+ const grid=[0,.25,.5,.75,1].map(ratio=>
+  `<line x1="${left}" x2="${width}" y1="${y(ratio)}" y2="${y(ratio)}" stroke="#dce6e1"/><text x="${left-17}" y="${y(ratio)+3}">${f(100*ratio,0)}%</text>`).join('');
+ const groups=items.map(({period,total,coverage},i)=>{
+  const x=left+cell*(i+.5), label=periodLabel(period);
+  const bars=coverage.map((n,j)=>{
+   const xpos=x+(j-1.5)*32, ypos=y(n/total), rate=percent(n/total);
+   const title=label+' · '+labels[j]+' · '+f(n,0)+' de '+f(total,0)+' viagens integradas · '+rate;
+   return `<g tabindex="0" aria-label="${text(title)}"><title>${text(title)}</title><rect x="${xpos-10}" y="${ypos}" width="20" height="${base-ypos}" fill="${stageColors[j]}"/>
+    <text x="${xpos}" y="${ypos-5}">${rate}</text></g>`;
+  }).join('');
+  return bars+`<text x="${x}" y="${base+17}">${text(label)}</text>`;
+ }).join('');
+ return '<div class="plot-scroll"><svg role="img" aria-label="Percentual de viagens integradas com cada etapa registrada" width="'+width+'" height="192" viewBox="0 0 '+width+
+  ' 192" style="display:block;font:9px system-ui;text-anchor:middle;fill:#294f3e">'+grid+groups+'</svg></div>'+
+  legend(labels.map((label,i)=>[stageColors[i],label]));
+}
+function cycleAdherence(report){
+ const title='Completude das viagens integradas';
+ const description='Viagens integradas com sucesso, cruzadas por ID com a coluna Tempo Logístico da MAX. Uma viagem completa tem T1, T2, T3 e T4.';
+ const rows=currentTempoRows();
+ if(!rows.length)return panel(title,description,note('Importe a base de Tempo de Ciclo da MAX para calcular a completude.'));
+ if(!report.integrated.length)return panel(title,description,note('Nenhuma viagem integrada no recorte.'));
+ const coverage=TempoCiclo.cycleCoverage(report.integrated,rows);
+ const monthLabel=month=>monthShort(month)+'/'+month.slice(2,4);
+ const full=coverage.monthly.reduce((total,r)=>total+r.complete,0), integrated=report.integrated.length;
+ const completeness=(title,items,label)=>panel(title,'Percentual de viagens completas sobre as integradas.',
+  labeledBars(items.map(r=>[label(r.period),[r.complete,r.total-r.complete]]),
+   ['#18805d','#75869b'],['Viagens completas','Viagens sem todas as etapas'],items.map(r=>r.complete/r.total)));
+ const stages=(title,items,label)=>panel(title,'Percentual de viagens integradas com cada etapa registrada.',stageCoverageChart(items,label));
+ const pair=(left,right)=>'<div class="cycle-periods paired">'+left+right+'</div>';
+ return panel(title,description,kpis([['Viagens integradas',f(integrated,0)],['Viagens completas',f(full,0)],['Completude no recorte',f(100*full/integrated)+'%']]))+
+  pair(completeness('Completude acumulada no mês',coverage.monthly,monthLabel),completeness('Completude por dia',coverage.daily,iso))+
+  pair(stages('Cobertura de T1–T4 por mês',coverage.monthly,monthLabel),stages('Cobertura de T1–T4 por dia',coverage.daily,iso));
+}
 function adherenceReport(dailyOnly=false){
  const header=heading(dailyOnly?'Aderência Diário':'Aderência','Integração de viagens da KLAZE para a MAX','');
  const active=adherenceCatalog.filter(s=>!s.archived);
@@ -1367,7 +1407,7 @@ function adherenceReport(dailyOnly=false){
    table(['Dia',...columns,'Acumulado no mês'],timeline.map(([day,r,acc])=>[dateBr(day),...stats(r),f(rate(acc)*100)+'%'])));
  return header+controls+cards+plots+
   panel('Detalhamento de dados inválidos ou obrigatórios','Mensagens da MAX agrupadas por tipo de problema.',
-   table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+breakdown;
+   table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+breakdown+(dailyOnly?'':cycleAdherence(report));
 }
 async function loadAdherence(input){
  const file=input.files?.[0];
@@ -1486,7 +1526,7 @@ function tempoOperationalDay(rows,route){
 function tempoReport(){
  const route=tempoRoute();
  if(adherenceRoutes.includes(route))return adherenceReport(route==='aderenciaDia');
- const tempoRows=adherenceFiles.tempo?.rows??hostedTempoRows;
+ const tempoRows=currentTempoRows();
  const registry=new Map((fleet?.grid||[]).map(([prefix,operator])=>[normalizeFleet(prefix),operator]));
  const operatorFor=prefix=>registry.get(normalizeFleet(prefix))??'Sem vínculo no cadastro';
  if(route==='caminhao')return truckReport(tempoRows,operatorFor);

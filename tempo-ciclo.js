@@ -130,12 +130,12 @@ const TempoCiclo=(()=>{
  function loadingMinutes(rows){
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
+ const integrationId=id=>String(id??'').trim().toLowerCase();
  function integration(klaze,max){
-  const idKey=id=>String(id??'').trim().toLowerCase();
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
   const attempts=new Map();
   for(const [,id,success,message,talhao] of max){
-   const key=idKey(id);
+   const key=integrationId(id);
    if(key&&!isSuccess(attempts.get(key)?.success))attempts.set(key,{success,message,talhao});
   }
   const cause=message=>{
@@ -158,10 +158,10 @@ const TempoCiclo=(()=>{
    if(/formato|invalid|validacao/.test(m))return 'Formato ou valor inválido';
    return 'Outros dados inválidos';
   };
-  const daily=new Map(), hourly=new Map(), unsent=[], reasons=new Map(), byTalhao=new Map(), invalidDetails=new Map(), seen=new Set();
+  const daily=new Map(), hourly=new Map(), integrated=[], unsent=[], reasons=new Map(), byTalhao=new Map(), invalidDetails=new Map(), seen=new Set();
   for(const trip of klaze.slice().sort((a,b)=>a[0].localeCompare(b[0])||b.length-a.length)){
    const [day,id,,,,,,,start]=trip;
-   const key=idKey(id);
+   const key=integrationId(id);
    if(!key||seen.has(key))continue;
    seen.add(key);
    const row=daily.get(day)??[0,0,0];
@@ -173,6 +173,7 @@ const TempoCiclo=(()=>{
    const hour=hourly.get(slot)??[0,0,0];
    hour[status]++;
    hourly.set(slot,hour);
+   if(status===0)integrated.push([day,key]);
    if(status===2)unsent.push(trip);
    if(status){
     const reason=status===2?'Não enviado para MAX':cause(attempt.message);
@@ -185,8 +186,25 @@ const TempoCiclo=(()=>{
     }
    }
   }
-  return {daily:[...daily],hourly:[...hourly].sort(([a],[b])=>a.localeCompare(b)),unsent,invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
+  return {daily:[...daily],hourly:[...hourly].sort(([a],[b])=>a.localeCompare(b)),integrated,unsent,invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
- return {truckDay,integration,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ function cycleCoverage(integrated,rows){
+  const byId=new Map(integrated.map(([,id])=>[id,new Set()]));
+  for(const [,id,,,step] of rows){
+   if(steps.includes(step))byId.get(integrationId(id))?.add(step);
+  }
+  const summarize=key=>[...group(integrated,key)].map(([period,entries])=>{
+   const coverage=steps.map(()=>0);
+   let complete=0;
+   for(const [,id] of entries){
+    const present=byId.get(id);
+    for(const step of present)coverage[step-1]++;
+    if(present.size===steps.length)complete++;
+   }
+   return {period,total:entries.length,complete,coverage};
+  });
+  return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7))};
+ }
+ return {truckDay,integration,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

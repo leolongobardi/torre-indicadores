@@ -186,6 +186,34 @@ test('Aderência classifica IDs repetidos, erros e viagens sem envio',()=>{
  assert.deepEqual(reasons,[['Dados inválidos ou obrigatórios',1],['Não enviado para MAX',1]]);
 });
 
+test('Completude cruza só IDs integrados, reúne etapas entre dias e aparece só na Aderência',()=>{
+ const first='2026-12-01', second='2026-12-02';
+ const klaze=[[first,'A'],[second,'a'],[second,'b'],[second,'c'],[second,'d'],[second,'e']];
+ const max=[[null,'a','sim'],[null,'b','sim'],[null,'c','nao'],[null,'e','sim']];
+ const rows=[1,2,2,3,4].map(step=>[second,' a ',null,null,step]);
+ rows.push([second,'b',null,null,3],[second,'b',null,null,5],[second,'c',null,null,1]);
+ const report=TempoCiclo.integration(klaze,max);
+ assert.deepEqual(TempoCiclo.cycleCoverage(report.integrated,rows),{
+  daily:[{period:first,total:1,complete:1,coverage:[1,1,1,1]},{period:second,total:2,complete:0,coverage:[0,0,1,0]}],
+  monthly:[{period:'2026-12',total:3,complete:1,coverage:[1,1,2,1]}]
+ });
+ const testCatalog=[{kind:'klaze-integracao',rows:klaze},{kind:'max-integracao',rows:max}];
+ const source=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('adherenceCatalog=[]','adherenceCatalog=testCatalog');
+ const sources=[{kind:'tempo',id:'ciclo',rows}];
+ for(const route of ['aderencia','aderenciaDia']){
+  const c=context(sources);
+  c.testCatalog=testCatalog;
+  c.location.hash='#tempo/'+route;
+  vm.runInNewContext(source+';startDashboard()',c);
+  const html=c.document.main.innerHTML;
+  if(route==='aderencia'){
+   assert.ok(html.indexOf('Integração por dia')<html.indexOf('Completude das viagens integradas'));
+   assert.match(html,/Completude no recorte<\/span><strong>33,3%/);
+   assert.match(html,/T3 · 2 de 3 viagens integradas · 66,7%/);
+  }else assert.doesNotMatch(html,/Completude das viagens integradas/);
+ }
+});
+
 test('Por Caminhão recorta na meia-noite e une registros sobrepostos do mesmo prefixo',()=>{
  const r=(prefix,start,end)=>['2026-12-01',null,null,prefix,1,'Vazio',start,end];
  const rows=[
