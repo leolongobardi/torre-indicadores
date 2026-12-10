@@ -1113,6 +1113,7 @@ function scheduleReport(dailyOnly=false){
 }
 
 const syncKinds=['klaze-integracao','max-integracao'];
+const adherenceRoutes=['aderencia','aderenciaDia'];
 let adherenceCode='',adherenceRevision=0,adherenceFeedback='',adherenceBusy=false,adherenceCatalog=[],adherenceAutoload=false;
 try{adherenceCode=localStorage.getItem('torre.aderencia.codigo.v1')??'';}catch{}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -1205,7 +1206,7 @@ async function manageAdherence(action,value){
    }
   }
  }catch(error){adherenceFeedback=error.message;}
- finally{adherenceBusy=false;if(nav()==='tempo'&&['aderencia','importacao'].includes(tempoRoute()))render();}
+ finally{adherenceBusy=false;if(nav()==='tempo'&&[...adherenceRoutes,'importacao'].includes(tempoRoute()))render();}
 }
 function adherenceManager(){
  const upload=(kind,label)=>`<label>${label}<input type="file" multiple data-adherence-file="${kind}" accept="${kind==='max-integracao'?'.csv,.xlsx,.xlsm':'.xlsx,.xlsm'}" ${adherenceBusy?'disabled':''}></label>`;
@@ -1214,14 +1215,40 @@ function adherenceManager(){
   f(s.count??s.rows.length,0),s.archived?'Excluída':'Ativa',
   `<button type="button" data-adherence-action="${s.archived?'restore':'archive'}" data-adherence-id="${text(s.kind+':'+s.id)}" ${adherenceBusy?'disabled':''}>${s.archived?'Restaurar':'Excluir'}</button>`
  ]));
- return panel('Bases da Aderência','A KLAZE define as viagens e os filtros. O log de integração MAX informa os envios, os retornos e os erros. Cada arquivo é salvo ao importar. Reimporte a KLAZE se a coleção tiver arquivos antigos sem talhão, prefixo ou grua programada.',
+ return panel('Bases da Aderência','A KLAZE define as viagens e os filtros. O log de integração MAX informa os envios, os retornos e os erros. Cada arquivo é salvo ao importar. Reimporte arquivos KLAZE antigos para complementar os dados de rota e o horário usados na Aderência Diário.',
   `<div class="filters">${upload('klaze-integracao','Importar KLAZE')}${upload('max-integracao','Importar log MAX')}</div>`+files+
   `<div class="filters"><label>Código da coleção<input id="adherence-code" value="${text(adherenceCode)}" autocomplete="off" spellcheck="false"></label>
    <button type="button" data-adherence-action="open" ${adherenceBusy?'disabled':''}>Conectar coleção</button></div>
   <p class="note" role="status" id="adherence-status">${text(adherenceFeedback)}</p>`);
 }
-function adherenceReport(){
- const header=heading('Aderência','Integração de viagens da KLAZE para a MAX','');
+function adherenceUnsent(rows){
+ const percent=n=>f(100*n/rows.length)+'%';
+ const title='Não enviado para MAX';
+ if(!rows.length)return panel(title,'',note('Todas as viagens do recorte foram localizadas no log da MAX.'));
+ const ranked=groups=>[...groups].map(([label,items])=>({label,m:items.length}))
+  .sort((a,b)=>b.m-a.m||a.label.localeCompare(b.label,'pt-BR'));
+ const incomplete=rows.filter(r=>r.length<9||!r[5]||!r[6]);
+ const routes=ranked(group(rows.filter(r=>r[5]&&r[6]),r=>r[5]+' → '+r[6]));
+ const patterns=ranked(group(incomplete,r=>{
+  if(r.length<9)return 'Detalhes ausentes na importação';
+  if(!r[5]&&!r[6])return 'Origem e destino ausentes';
+  return !r[5]?'Origem ausente':'Destino ausente';
+ }));
+ patterns.push(...routes.slice(0,5));
+ const other=sum(routes.slice(5),'m');
+ if(other)patterns.push({label:'Demais rotas',m:other});
+ patterns.sort((a,b)=>b.m-a.m);
+ const fields=[[5,'Origem'],[6,'Destino'],[7,'Bloco'],[2,'Talhão']];
+ const concentrations=fields.flatMap(([idx,label])=>
+  ranked(group(rows.filter(r=>r[idx]),r=>r[idx])).slice(0,3)
+   .map(({label:value,m})=>[label,text(value),f(m,0),percent(m)]));
+ const legacy=rows.some(r=>r.length<9)?note('Reimporte a KLAZE em Importação para recuperar os detalhes dos arquivos antigos.'):'';
+ return panel(title,f(rows.length,0)+' viagens sem registro no log. As rotas e lacunas ajudam a localizar padrões para investigar.',
+  rankBars(patterns,'m',v=>f(v,0)+' · '+percent(v))+legacy+
+  (concentrations.length?table(['Campo','Maiores concentrações','Viagens','% dos não enviados'],concentrations):''));
+}
+function adherenceReport(dailyOnly=false){
+ const header=heading(dailyOnly?'Aderência Diário':'Aderência','Integração de viagens da KLAZE para a MAX','');
  const active=adherenceCatalog.filter(s=>!s.archived);
  const sources=kind=>active.filter(s=>s.kind===kind);
  const klaze=sources('klaze-integracao'), max=sources('max-integracao');
@@ -1232,9 +1259,9 @@ function adherenceReport(){
   const key=idKey(id), prior=ids.get(key)??[];
   ids.set(key,[talhao??prior[0],prefixo??prior[1]]);
  }
- const rows=klaze.flatMap(s=>s.rows).map(([date,id,talhao,prefixo,grua])=>{
+ const rows=klaze.flatMap(s=>s.rows).map(([date,id,talhao,prefixo,grua,...details])=>{
   const [maxTalhao,maxPrefixo]=ids.get(idKey(id))??[];
-  return [date,id,talhao??maxTalhao,prefixo??maxPrefixo,grua];
+  return [date,id,talhao??maxTalhao,prefixo??maxPrefixo,grua,...details];
  });
  const defs=[[2,'Talhão','talhao'],[3,'Prefixo','prefixo'],[4,'Grua programada','grua']];
  const input=(key,label,type)=>`<label>${label}<input type="${type}" data-change="aderencia-${key}" value="${text(adherenceFilters[key])}"></label>`;
@@ -1248,11 +1275,12 @@ function adherenceReport(){
  const report=TempoCiclo.integration(scoped,maxRows);
  const total=report.daily.reduce((a,[,rows])=>a.map((v,i)=>v+rows[i]),[0,0,0]);
  const all=total.reduce((a,b)=>a+b,0);
- const cards=kpis([['Aderência acumulada',all&&max.length?f(100*total[0]/all)+'%':'—'],['Total de viagens KLAZE',f(all,0)],
-  ['Viagens integradas',max.length?f(total[0],0):'—'],['Viagens com erro',max.length?f(total[1],0):'—'],['Viagens não enviadas',max.length?f(total[2],0):'—']]);
+ const labels=['Viagens integradas','Viagens com erro','Viagens não enviadas'];
+ const share=n=>all&&max.length?f(100*n/all)+'%':'—';
+ const cards=kpis([['Total de Viagens Klaze',f(all,0)],['Aderência acumulada',share(total[0])],
+  ...labels.map((label,i)=>[label,max.length?f(total[i],0):'—',share(total[i])])]);
  if(!klaze.length||!max.length)return header+controls+cards+'<p class="report-private">Selecione a KLAZE e o log de integração em <a href="#tempo/importacao">Importação</a>.</p>';
  const colors=['#18805d','#c97035','#75869b'];
- const labels=['Viagens integradas','Viagens com erro','Viagens não enviadas'];
  const add=(a,b)=>a.map((v,i)=>v+b[i]);
  const count=a=>a.reduce((x,y)=>x+y,0);
  const rate=a=>count(a)?a[0]/count(a):0;
@@ -1280,13 +1308,25 @@ function adherenceReport(){
  const invalidTalhao=panel('Dados inválidos ou obrigatórios por talhão',
   f(invalid.reduce((a,[,n])=>a+n,0),0)+' viagens no recorte.',
   invalid.length?rankBars(invalid.map(([label,m])=>({label,m})),'m',v=>f(v,0)):note('Nenhum erro dessa categoria no recorte.'));
- const tableRows=timeline.map(([day,r,acc])=>[dateBr(day),f(count(r),0),...r.map(v=>f(v,0)),f(rate(r)*100)+'%',f(rate(acc)*100)+'%']);
- return header+controls+cards+'<div class="cycle-periods paired">'+combo([...months],'Aderência acumulada no mês',true)+combo(timeline.map(([day,counts])=>[day,counts]),'Aderência por dia',false)+'</div>'+
-  '<div class="cycle-periods paired">'+panel('Motivos da não integração','Inclui viagens com erro e viagens sem envio à MAX.',pie)+
-  invalidTalhao+'</div>'+
+ const reasons=panel('Motivos da não integração','Inclui viagens com erro e viagens sem envio à MAX.',pie);
+ const dayChart=combo(report.daily,'Aderência por dia',false);
+ const pair=(left,right)=>'<div class="cycle-periods paired">'+left+right+'</div>';
+ const plots=dailyOnly
+  ?pair(dayChart,reasons)+pair(adherenceUnsent(report.unsent),invalidTalhao)
+  :pair(combo([...months],'Aderência acumulada no mês',true),dayChart)+pair(reasons,invalidTalhao);
+ const stats=r=>[f(count(r),0),...r.map(v=>f(v,0)),f(rate(r)*100)+'%'];
+ const columns=['Viagens KLAZE',...labels,'Aderência'];
+ const breakdown=dailyOnly
+  ?panel('Integração por hora','A hora vem do início da viagem na KLAZE. Viagens sem horário aparecem separadamente.',
+   table(['Dia','Hora',...columns],report.hourly.map(([slot,r])=>{
+    const [day,hour]=slot.split('T');
+    return [dateBr(day),hour==='sem hora'?'Sem horário':hour+'h',...stats(r)];
+   })))
+  :panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',
+   table(['Dia',...columns,'Acumulado no mês'],timeline.map(([day,r,acc])=>[dateBr(day),...stats(r),f(rate(acc)*100)+'%'])));
+ return header+controls+cards+plots+
   panel('Detalhamento de dados inválidos ou obrigatórios','Mensagens da MAX agrupadas por tipo de problema.',
-   table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+
-  panel('Integração por dia','Uma viagem por ID da KLAZE. Aderência é a proporção integrada com sucesso. O acumulado reinicia a cada mês.',table(['Dia','Viagens KLAZE',...labels,'Aderência','Acumulado no mês'],tableRows));
+   table(['Motivo','Viagens'],report.invalidDetails.map(([label,count])=>[text(label),f(count,0)])))+breakdown;
 }
 async function loadAdherence(input){
  const file=input.files?.[0];
@@ -1402,7 +1442,7 @@ function tempoOperationalDay(rows,route){
 }
 function tempoReport(){
  const route=tempoRoute();
- if(route==='aderencia')return adherenceReport();
+ if(adherenceRoutes.includes(route))return adherenceReport(route==='aderenciaDia');
  const tempoRows=adherenceFiles.tempo?.rows??hostedTempoRows;
  const registry=new Map((fleet?.grid||[]).map(([prefix,operator])=>[normalizeFleet(prefix),operator]));
  const operatorFor=prefix=>registry.get(normalizeFleet(prefix))??'Sem vínculo no cadastro';
@@ -1520,7 +1560,7 @@ function exportReportHtml(){
 function render(focusSearch=false,caret=null){
  charts=[];
  const mode=nav();
- if(mode==='tempo'&&['aderencia','importacao'].includes(tempoRoute())&&adherenceCode&&!adherenceAutoload){
+ if(mode==='tempo'&&[...adherenceRoutes,'importacao'].includes(tempoRoute())&&adherenceCode&&!adherenceAutoload){
   adherenceAutoload=true;
   queueMicrotask(()=>{if(!adherenceBusy)manageAdherence('open',adherenceCode);});
  }

@@ -230,7 +230,9 @@ const Fonte=(()=>{
      const names=cells.map(key);
      const find=aliases=>names.findIndex(n=>aliases.includes(n));
      const id=find(['id viagem','id da viagem','id','id klaze','trip id','tripid','viagem id','requestdata id','requestdata tripid','responsedata id','requestdata id viagem']);
-     layout=kind==='klaze-integracao'?[find(['data','dia']),id,find(['talhao']),find(['prefixo','frota','prefixo veiculo','prefixo do veiculo']),find(['grua programada','grua planejada','grua prevista'])]:logColumns(cells);
+     layout=kind==='klaze-integracao'?[find(['data','dia']),id,find(['talhao']),find(['prefixo','frota','prefixo veiculo','prefixo do veiculo']),find(['grua programada','grua planejada','grua prevista']),
+      find(['origem','codigo origem','area origem']),find(['destino','codigo destino','area destino']),
+      find(['bloco','codigo bloco']),find(['inicio viagem','inicio da viagem','data hora inicio viagem'])]:logColumns(cells);
      found=kind==='max-integracao'?validLogColumns(layout):layout.slice(0,2).every(i=>i>=0);
     }else if(kind==='tempo'){
      const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
@@ -252,9 +254,10 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='klaze-integracao'){
-     const [when,id,talhao,prefixo,grua]=layout.map(i=>cells[i]);
+     const [when,id,talhao,prefixo,grua,origem,destino,bloco,inicio]=layout.map(i=>cells[i]);
      const stamp=date(when,mac);
-     if(stamp&&val(id))rows.push([day(stamp),val(id),val(talhao),val(prefixo),val(grua)]);else skipped++;
+     if(stamp&&val(id))rows.push([day(stamp),val(id),val(talhao),val(prefixo),val(grua),
+      val(origem),val(destino),val(bloco),typeof inicio==='number'||String(inicio??'').includes(':')?scheduleTime(inicio,day(stamp),mac):null]);else skipped++;
      continue;
     }
     if(kind==='max-integracao'){

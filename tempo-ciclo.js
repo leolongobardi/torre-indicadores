@@ -152,8 +152,9 @@ const TempoCiclo=(()=>{
    if(/formato|invalid|validacao/.test(m))return 'Formato ou valor inválido';
    return 'Outros dados inválidos';
   };
-  const daily=new Map(), reasons=new Map(), byTalhao=new Map(), invalidDetails=new Map(), seen=new Set();
-  for(const [day,id] of klaze.slice().sort(([a],[b])=>a.localeCompare(b))){
+  const daily=new Map(), hourly=new Map(), unsent=[], reasons=new Map(), byTalhao=new Map(), invalidDetails=new Map(), seen=new Set();
+  for(const trip of klaze.slice().sort((a,b)=>a[0].localeCompare(b[0])||b.length-a.length)){
+   const [day,id,,,,,,,start]=trip;
    const key=idKey(id);
    if(!key||seen.has(key))continue;
    seen.add(key);
@@ -162,6 +163,11 @@ const TempoCiclo=(()=>{
    const status=!attempt?2:isSuccess(attempt.success)?0:1;
    row[status]++;
    daily.set(day,row);
+   const slot=day+'T'+(start?.slice(11,13)||'sem hora');
+   const hour=hourly.get(slot)??[0,0,0];
+   hour[status]++;
+   hourly.set(slot,hour);
+   if(status===2)unsent.push(trip);
    if(status){
     const reason=status===2?'Não enviado para MAX':cause(attempt.message);
     reasons.set(reason,(reasons.get(reason)??0)+1);
@@ -173,7 +179,7 @@ const TempoCiclo=(()=>{
     }
    }
   }
-  return {daily:[...daily],invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
+  return {daily:[...daily],hourly:[...hourly].sort(([a],[b])=>a.localeCompare(b)),unsent,invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
  return {truckDay,integration,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
