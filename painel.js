@@ -480,6 +480,8 @@ async function saveGoal(button){
  }catch(e){msg.textContent=e.message;}finally{button.disabled=false;}
 }
 const fieldOrder=[15,14,16,17],fieldNames=['Fila crítica','Fila de carga','Carregamento','Amarração'];
+const fieldPartKeys=['fila critica de carga','fila de carga','carregamento','amarracao de carga'];
+const arrivalColor='#a34413';
 function combo(labels,columns,volumes,names,target=null,compact=false,hideLegend=false){
  if(!labels.length)return note('Sem registros no período.');
  const colors=[...stageColors,'#999'],w=Math.max(compact?260:620,labels.length*47+100),base=193,top=26,left=54,right=w-53;
@@ -533,15 +535,27 @@ function agenda(rows,day=state.campoDia,includeBlocks=false){
  const ordered=entries.slice().sort((a,b)=>a[18].localeCompare(b[18])||String(a[1]).localeCompare(String(b[1])));
  const lines=ordered.map(r=>{
   const arrival=r[18],description='Chegada: '+br(arrival)+' · '+r[7]+' · '+r[3]+' · ID '+r[1];
-  const marker='<b title="'+text(description)+'" style="position:absolute;z-index:1;top:3px;bottom:3px;left:'+100*offset(arrival)/end+'%;width:3px;background:#a34413"></b>';
-  const intervals=(r[21]||[]).filter(([s,e])=>s&&e&&e>=s&&offset(s)<24&&offset(e)>0);
-  const ranges=intervals.map(([s,e])=>'<i title="'+text('Início: '+br(s)+' · Fim: '+br(e)+' · Tempo total: '+min((offset(e)-offset(s))*60))+'" style="position:absolute;top:9px;height:10px;border-radius:5px;background:#28775f;left:'+100*Math.max(0,offset(s))/end+'%;width:'+100*(Math.min(end,offset(e))-Math.max(0,offset(s)))/end+'%"></i>').join('');
-  return [text(r[7]),'<time title="'+text(description)+'">'+text(arrival.slice(11,19))+'</time>','<div class="agenda-track">'+ranges+marker+'</div>'];
+  const marker='<b title="'+text(description)+'" style="position:absolute;z-index:1;top:3px;bottom:3px;left:'+100*offset(arrival)/end+'%;width:3px;background:'+arrivalColor+'"></b>';
+  const intervals=(r[21]||[]).filter(([s,e])=>s&&e&&e>s&&offset(s)<24&&offset(e)>0);
+  const ranges=intervals.map(([s,e,part,minutes])=>{
+   const elapsed=(Date.parse(e+'Z')-Date.parse(s+'Z'))/60_000;
+   const title=(includeBlocks?(fieldNames[part]??'Outro apontamento')+' · ':'')+
+    'Início: '+br(s)+' · Fim: '+br(e)+' · Intervalo: '+min(elapsed)+
+    (minutes!=null&&Math.abs(elapsed-minutes)>.01?' · Tempo apontado: '+min(minutes):'');
+   const color=includeBlocks?(stageColors[part]??'#687c75'):'#28775f';
+   return '<i tabindex="0" aria-label="'+text(title)+'" title="'+text(title)+'" style="position:absolute;top:9px;height:10px;border-radius:5px;background:'+color+';left:'+100*Math.max(0,offset(s))/end+'%;width:'+100*(Math.min(end,offset(e))-Math.max(0,offset(s)))/end+'%"></i>';
+  }).join('');
+  return [text(r[7]),'<time title="'+text(description)+'">'+text(arrival.slice(11,19))+'</time>',
+   ...(includeBlocks?[min(r[11])]:[]),'<div class="agenda-track">'+ranges+marker+'</div>'];
  });
  const blocks=[...new Set(entries.map(r=>r[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const blockTitle=includeBlocks&&blocks.length?' · '+(blocks.length===1?'Bloco ':'Blocos ')+blocks.map(text).join(', '):'';
+ const entriesLegend=includeBlocks
+  ?fieldNames.map((name,i)=>[stageColors[i],name]).concat(entries.some(r=>(r[21]||[]).some(([, ,part])=>part<0))?[['#687c75','Outros apontamentos']]:[])
+  :[['#28775f','Intervalo de carregamento registrado']];
  return panel('Agenda · '+text(selectedCrane)+' · '+iso(day)+blockTitle,ordered.length+' chegadas. Uma linha por viagem, inclusive quando o prefixo se repete.',
- legend([['#a34413','Chegada · início da etapa 2'],['#28775f','Intervalo de carregamento registrado']])+table(['Prefixo','Chegada',axis],lines,'agenda-table'));
+ legend([[arrivalColor,'Chegada · início da etapa 2'],...entriesLegend])+
+ table(['Prefixo','Chegada',...(includeBlocks?['Tempo de campo']:[]),axis],lines,'agenda-table'+(includeBlocks?' agenda-field':'')));
 }
 function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.bloco,state.grua,'Outliers: '+state.outliers],audit=[]){
  const valid=rows.filter(r=>r[11]!=null),slots=Array.from({length:24},(_,i)=>i);
@@ -559,7 +573,15 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const highlight=panel('Destaques do dia - '+iso(day),'',
   '<p>Maior saldo de horas perdidas por grua: '+worst(cranes[0])+'</p><p>Maior saldo de horas perdidas por mesorregião: '+worst(mesos[0])+'</p><p>Pico de chegadas: '+
   (peak?'<strong>'+f(peak[1].length,0)+' registros</strong> às '+hour(p[0])+' · '+text(p[1])+' · '+[...group(peak[1],r=>r[3])].map(([meso,list])=>text(meso)+' ('+list.length+')').join(', ')+'.':'Sem chegadas.')+'</p>').replace('class="panel"','class="panel field-highlights"');
- const hourly=slots.map(h=>mean(series(valid.filter(r=>hh(r)===h),11)));
+ const byHour=group(valid,hh);
+ const hourly=slots.map(h=>{
+  const list=byHour.get(h);
+  if(!list)return null;
+  const total=mean(series(list,11)), parts=fieldOrder.map(k=>sum(list,k)/list.length);
+  const remaining=total-parts.reduce((a,b)=>a+b,0);
+  if(Math.abs(remaining)>.000001)parts.push(remaining);
+  return {total,parts};
+ });
 
  const counts=[...group(rows,r=>r[5])].map(([name,list])=>{
   const bins=Array(24).fill(0);for(const r of list)bins[hh(r)]++;return [name,bins,list.length];
@@ -576,27 +598,46 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const colors=new Map(codes.map((code,i)=>[code,`hsl(${Math.round(i*137.508)%360} 65% 36%)` ]));
  const ranking='<div class="tablewrap"><table><thead><tr>'+['Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${fieldOrder.map(k=>'<td>'+min(sum(c.list,k)/c.list.length)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
  return '<div class="field-report"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)],['Tempo de campo (med)',min(mean(series(valid,11)))]])+
- panel('Tempo de campo por hora de chegada','','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
+ panel('Tempo de campo por hora de chegada','Minutos médios por viagem. O rótulo no topo mostra o tempo total de campo.','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
  panel('Chegadas por hora e grua','',heat)+
  '<div class="field-pair">'+
  panel('Dispersão · hora × tempo de campo','',legend(codes.map(code=>[colors.get(code),text(code)]))+chart('Hora de chegada e minutos de campo',el=>plot(el,Math.max(1,...dots.map(r=>r[11]))*1.06,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{c.globalAlpha=.65;for(const r of dots){c.fillStyle=colors.get(family(r));c.beginPath();c.arc(X((hh(r)+Number(r[18].slice(14,16))/60)/24),Y(r[11]),2.5,0,7);c.fill();}})))+
  panel('Composição do tempo do dia','',bars(['Fila crít.','Fila carga','Carga','Amarração'],fieldOrder.map(k=>valid.length?sum(valid,k)/valid.length:null),navy,null,true))+'</div>'+
- '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes)+fieldOffenders('Top 5 ofensores por mesorregião',mesos)+'</div>'+
+ '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true)+fieldOffenders('Top 5 ofensores por mesorregião',mesos)+'</div>'+
  panel('Gruas por tempo de campo','',ranking)+'</div>';
 }
-function fieldOffenders(title,ranking){
+function fieldOffenders(title,ranking,showBlocks=false){
  const top=ranking.filter(r=>r.loss>0).slice(0,5);
  const max=Math.max(1,...top.map(r=>r.avg));
  return panel(title,'',top.length?
-  '<div class="field-offenders">'+top.map(r=>`<div><strong>${text(r.name)}</strong><small> - ${f(r.loss)} h perdidas</small>
-  <div class="field-offender-bar"><i style="width:${100*r.avg/max}%"></i><b>${min(r.avg)}</b></div></div>`).join('')+'</div>':
+  '<div class="field-offenders">'+top.map(r=>{
+   const blocks=showBlocks?[...new Set(r.list.map(row=>row[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')):[];
+   const details=blocks.length?' · '+(blocks.length===1?'Bloco ':'Blocos ')+blocks.map(text).join(', '):'';
+   return `<div><strong>${text(r.name)}</strong><small>${details} · ${f(r.loss)} h perdidas${showBlocks?' · '+f(r.list.length,0)+' viagens':''}</small>
+  <div class="field-offender-bar"><i style="width:${100*r.avg/max}%"></i><b>${min(r.avg)}</b></div></div>`;}).join('')+'</div>':
   note('Nenhum saldo positivo de horas perdidas no recorte.'));
 }
 function hourlyPlot(values){
- return legend([[green,'Tempo médio de campo'],['#ba3a36','Meta '+min(goal)]])+chart('Campo médio por hora',el=>plot(el,Math.max(goal,...values)*1.1,[0,4,8,12,16,20,23].map(i=>[(i+.5)/24,hour(i)]),(c,X,Y,w)=>{
-  c.fillStyle=green;values.forEach((v,i)=>{if(v!=null){const x=X((i+.5)/24);c.fillRect(x-w/80,Y(v),w/40,Y(0)-Y(v));c.fillText(f(v),x,Y(v)-8);}});
+ const colors=[...stageColors,'#687c75'], labels=[...fieldNames];
+ if(values.some(v=>v?.parts.length===5))labels.push('Outros apontamentos');
+ const positive=v=>v?.parts.reduce((a,b)=>a+Math.max(0,b),0)??0;
+ const negative=v=>v?.parts.reduce((a,b)=>a+Math.min(0,b),0)??0;
+ const max=Math.max(goal,...values.map(positive))*1.16, lower=Math.min(0,...values.map(negative))*1.06;
+ return legend([...labels.map((name,i)=>[colors[i],name]),['#ba3a36','Meta '+min(goal)]])+
+ chart('Tempo médio de campo por hora de chegada, empilhado por apontamento',el=>plot(el,max,[0,4,8,12,16,20,23].map(i=>[(i+.5)/24,hour(i)]),(c,X,Y,w)=>{
+  values.forEach((v,i)=>{
+   if(!v)return;
+   const x=X((i+.5)/24);
+   let up=0,down=0;
+   v.parts.forEach((part,j)=>{
+    const from=part>=0?up:down, to=from+part;
+    c.fillStyle=colors[j];c.fillRect(x-w/80,Math.min(Y(from),Y(to)),w/40,Math.abs(Y(from)-Y(to)));
+    if(part>=0)up=to;else down=to;
+   });
+   c.fillStyle='#364e44';c.fillText(f(v.total),x,Y(up)-8);
+  });
   c.strokeStyle='#ba3a36';c.setLineDash([5,3]);c.beginPath();c.moveTo(X(0),Y(goal));c.lineTo(X(1),Y(goal));c.stroke();c.setLineDash([]);
- }));
+ },lower));
 }
 function openDetail(title,html,wide=false){
  const dialog=document.createElement('dialog');
@@ -1395,17 +1436,18 @@ function tempoOperationalDay(rows,route){
  const dates=[...new Set([...groups.values()].map(operationDay).concat(datedIds.map(r=>r[0])).filter(Boolean))].sort();
  if(!dates.length)return header+note('A MAX não tem horários válidos para esta etapa.');
  const day=dates.includes(filters.day)?filters.day:dates.at(-1), normalized=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
- const partNames=['fila de carga','fila critica de carga','carregamento','amarracao de carga'];
+ const excludeOutliers=filters.outliers!=='incluir';
  const sumValid=list=>list.some(r=>Number.isFinite(r[8]))?sum(list,8):null;
  const adapted=[], candidates=new Map();
  for(const list of groups.values()){
   if(operationDay(list)!==day)continue;
   const arrival=earliest(list), first=list[0], load=list.filter(r=>normalized(r[5])==='carregamento');
   const crane=load.find(r=>r[2])?.[2]??list.find(r=>r[2])?.[2]??'Sem grua';
-  const duration=sumValid(list);
+  const used=isLoad&&excludeOutliers?list.filter(r=>!TempoCiclo.fieldOutlier(normalized(r[5]),r[8])):list;
+  const duration=sumValid(used);
   if(isLoad){
    if(!first[1])continue;
-   const reason=!arrival?'sem horário de chegada':duration===null||duration<0?'sem duração válida':'';
+   const reason=!arrival?'sem horário de chegada':duration===null||(excludeOutliers&&duration<0)?(!used.length?'só com apontamentos excluídos por outlier':'sem duração válida'):'';
    candidates.set(first[1],{crane,reason});
    if(reason)continue;
   }
@@ -1414,8 +1456,8 @@ function tempoOperationalDay(rows,route){
   row[0]=day;row[1]=first[1]??'Sem ID';row[2]=dimensions(16)??'Sem modal';row[3]=dimensions(17)??'Sem mesorregião';
   row[4]=dimensions(18)??'Sem bloco';row[5]=crane;row[7]=dimensions(3)??'Sem prefixo';
   row[11]=isLoad?duration:null;row[13]=isLoad?null:duration;
-  partNames.forEach((part,i)=>{row[14+i]=sumValid(list.filter(r=>normalized(r[5])===part));});
-  row[18]=arrival;row[21]=load.map(r=>[r[6],r[7]]);row[22]=dimensions(19)??'Sem destino informado';row[23]=arrival;
+  fieldPartKeys.forEach((part,i)=>{row[fieldOrder[i]]=sumValid(used.filter(r=>normalized(r[5])===part));});
+  row[18]=arrival;row[21]=used.map(r=>[r[6],r[7],fieldPartKeys.indexOf(normalized(r[5])),r[8]]);row[22]=dimensions(19)??'Sem destino informado';row[23]=arrival;
   adapted.push(row);
  }
  if(isLoad){
@@ -1432,13 +1474,14 @@ function tempoOperationalDay(rows,route){
  const chosen=adapted.filter(r=>!filters.dimension||r[dimension]===filters.dimension);
  tempoAgenda=isLoad?{rows:chosen,day}:null;
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,dates.map(d=>[d,dateBr(d)]))+
-  select('tempo-operation-dimension',isLoad?'Grua':'Destino',filters.dimension??'',options)+'</div>';
+  select('tempo-operation-dimension',isLoad?'Grua':'Destino',filters.dimension??'',options)+
+  (isLoad?select('tempo-operation-outliers','Outliers da etapa 2',excludeOutliers?'excluir':'incluir',[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']]):'')+'</div>';
  if(!isLoad)return header+controls+dropDay(chosen,false);
  const scoped=[...candidates.values()].filter(r=>!filters.dimension||r.crane===filters.dimension);
  const exclusions=TempoCiclo.group(scoped.filter(r=>r.reason),r=>r.reason);
  const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+reason);
  const audit=[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
- return header+controls+fieldDay(chosen,day,[filters.dimension],audit);
+ return header+controls+fieldDay(chosen,day,[filters.dimension,excludeOutliers?'Outliers excluídos':'Outliers incluídos'],audit);
 }
 function tempoReport(){
  const route=tempoRoute();

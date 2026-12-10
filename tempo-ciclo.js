@@ -121,6 +121,12 @@ const TempoCiclo=(()=>{
    return {prefix,service,without:service===null?null:1440-service,invalid};
   }).sort((a,b)=>a.prefix.localeCompare(b.prefix,'pt-BR',{numeric:true}));
  }
+ const fieldPartLimits=new Map([['fila critica de carga',120],['fila de carga',240],['carregamento',60],['amarracao de carga',60]]);
+ function fieldOutlier(operation,minutes){
+  const limit=fieldPartLimits.get(operation);
+  if(limit===undefined||!Number.isFinite(minutes))return false;
+  return minutes<0||(operation==='fila critica de carga'?minutes>=limit:minutes>limit);
+ }
  function loadingMinutes(rows){
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
@@ -181,6 +187,6 @@ const TempoCiclo=(()=>{
   }
   return {daily:[...daily],hourly:[...hourly].sort(([a],[b])=>a.localeCompare(b)),unsent,invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
- return {truckDay,integration,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {truckDay,integration,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

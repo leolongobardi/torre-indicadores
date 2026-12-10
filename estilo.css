@@ -126,6 +126,7 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .agenda-table :is(th,td):nth-child(-n+2){padding:5px 4px;text-align:left;font-size:13px}
 .agenda-table :is(th,td):first-child{width:8ch}
 .agenda-table :is(th,td):nth-child(2){width:15ch;white-space:normal}
+.agenda-field :is(th,td):nth-child(3){width:13ch;text-align:right}
 .agenda-table :is(th,td):last-child{padding:0 15px}
 .agenda-axis,.agenda-track{position:relative}
 .agenda-axis{height:34px;font-size:12px;font-variant-numeric:tabular-nums}

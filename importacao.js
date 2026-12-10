@@ -197,6 +197,7 @@ const Fonte=(()=>{
   const detail=kind==='agendamento'?await scheduleSheet(zip,workbook,'detalhe'):null;
   if(kind==='agendamento'&&!detail)throw Error('O arquivo de Agendamento precisa conter a aba Detalhe.');
   const indications=detail?await scheduleIndications(zip,workbook,strings,mac):new Map();
+  let missingTempoColumns=[];
   const sheets=detail?[detail]:Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort();
   for(const name of sheets){
    const sheet=await zip.file(name).async('string');
@@ -235,8 +236,17 @@ const Fonte=(()=>{
       find(['bloco','codigo bloco']),find(['inicio viagem','inicio da viagem','data hora inicio viagem'])]:logColumns(cells);
      found=kind==='max-integracao'?validLogColumns(layout):layout.slice(0,2).every(i=>i>=0);
     }else if(kind==='tempo'){
-     const names=cells.map(key);layout=tempoHeader.map(k=>names.indexOf(k));found=layout.every(i=>i>=0);
-     layout.push(...['modal','meso','bloco','destino'].map(k=>names.indexOf(k)));
+     const names=cells.map(key);
+     layout=tempoHeader.map(k=>names.indexOf(k));
+     const legacyGrua=layout[2];
+     const maxGrua=names.indexOf('grua maxtrack');
+     const plannedGrua=names.findIndex(n=>['grua programada desp','grua programada despacho','grua programada'].includes(n));
+     layout[2]=maxGrua>=0?maxGrua:plannedGrua>=0?plannedGrua:legacyGrua;
+     found=layout.every(i=>i>=0);
+     if(!found&&['id viagem','tempo logistico','tipo de operacao'].every(n=>names.includes(n))){
+      missingTempoColumns=tempoHeader.filter((_,i)=>layout[i]<0);
+     }
+     layout.push(maxGrua>=0?plannedGrua:-1,...['modal','meso','bloco','destino'].map(k=>names.indexOf(k)));
     }else if(kind==='cycle'){
      const names=cells.map(key);layout=cycleHeader.map(k=>names.indexOf(k));
      found=layout.every(i=>i>=0);dest=names.indexOf('destino');
@@ -266,10 +276,10 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
-     const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue,...dimensions]=layout.map(i=>cells[i]);
+     const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue,plannedGrua,...dimensions]=layout.map(i=>cells[i]);
      const stamp=date(when,mac),step=num(stage);
      if(stamp&&[1,2,3,4].includes(step)&&val(operation)){
-      rows.push([day(stamp),val(id),val(grua),val(prefix),step,val(operation),date(start,mac),date(end,mac),num(minutes),num(target),num(estimate),num(km),num(expected),val(outlier),val(idFlag),val(queue),...dimensions.map(val)]);
+      rows.push([day(stamp),val(id),val(grua)??val(plannedGrua),val(prefix),step,val(operation),date(start,mac),date(end,mac),num(minutes),num(target),num(estimate),num(km),num(expected),val(outlier),val(idFlag),val(queue),...dimensions.map(val)]);
      }else skipped++;
      continue;
     }
@@ -312,7 +322,10 @@ const Fonte=(()=>{
   if(kind==='agendamento')throw Error('Confira o cabeçalho Dia, Grua, Janela e Frota na aba Detalhe.');
   if(kind==='klaze-integracao')throw Error('A base KLAZE precisa conter Data e ID Viagem.');
   if(kind==='max-integracao')throw Error('MAX XLSX: não encontrei uma aba com dispatchId (ou ID Viagem), responseData.success e responseData.message. Se tiver o CSV original, selecione-o diretamente no campo Log de integração MAX.');
-  if(kind==='tempo')throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
+  if(kind==='tempo'){
+   if(missingTempoColumns.length)throw Error('Colunas obrigatórias ausentes na base MAX: '+missingTempoColumns.join(', ')+'.');
+   throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
+  }
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
