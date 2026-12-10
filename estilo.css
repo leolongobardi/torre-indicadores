@@ -239,3 +239,7 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .schedule-table-legend .arrival-late{background:#fbe4e2}
 .schedule-table-legend .arrival-late-critical{background:#f6c6c6;color:#662021}
 .schedule-table-legend .arrival-missing{background:#f3f5f7}
+
+.weight-period{margin:24px 0 12px;padding:11px 15px;border-left:4px solid #28775f;border-radius:6px;background:#eaf3ee}
+.weight-period h2,.weight-period p{margin:0}
+.weight-period p{color:#42594f;font-variant-numeric:tabular-nums;font-size:13px}

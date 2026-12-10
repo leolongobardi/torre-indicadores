@@ -102,7 +102,8 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  for(const [kind,row] of [
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
-  ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']]
+  ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
+  ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']]
  ]){
   const source=await Fonte.make(kind,'Arquivo novo dezembro.xlsm',[row]);
   const content=gzipSync(JSON.stringify(source.rows)).toString('base64');
@@ -235,4 +236,26 @@ test('Por Caminhão recorta na meia-noite e une registros sobrepostos do mesmo p
  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
  assert.match(c.document.main.innerHTML,/type="date" required data-change="truck-date"/);
  assert.match(c.document.main.innerHTML,/Sem serviço registrado/);
+});
+
+
+test('Peso Desvio usa o melhor peso por local e dia e preserva blocos sem talhão',()=>{
+ const rows=[
+  ['2026-12-08','r1','T1','B1',40,'D1'],['2026-12-08','r2','T1','B1',38,'D1'],
+  ['2026-12-09','r3','T1','B1',46,'D1'],['2026-12-09','r4',null,'B1',40,'D1']
+ ];
+ const entity={id:'pesos',kind:'realizado',rows};
+ const c=context([entity,{...entity,id:'reimportado'}]);
+ c.location.hash='#realizado/peso';
+ const source=fs.readFileSync(path.join(root,'painel.js'),'utf8')
+  .replace("let weightDay='';","let weightDay='2026-12-09';")
+  .replace(/}\s*$/,"globalThis.weights=weightSummary(weightRows);}");
+ vm.runInNewContext(source+';startDashboard()',c);
+ assert.deepEqual(Array.from(c.weights.observations,o=>o.gap),[0,200,0,0]);
+ assert.deepEqual(Array.from(c.weights.locations,r=>r.name),['Talhão T1','Bloco B1']);
+ assert.equal(c.weights.locations[0].widest.day,'2026-12-08');
+ const html=c.document.main.innerHTML;
+ assert.match(html,/Peso Desvio/);
+ assert.match(html,/03\/12\/2026 a 09\/12\/2026/);
+ assert.match(html,/Gerenciar realizado/);
 });

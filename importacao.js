@@ -215,7 +215,12 @@ const Fonte=(()=>{
       if(embeddedCsv)cells=readCsv(value,embeddedCsv)[0]??cells;
      }
     }
-    if(!found){if(kind==='patio'){
+    if(!found){if(kind==='realizado'){
+     const names=cells.map(key);
+     const fields=[['dia'],['numero do recebimento'],['talhao'],['bloco'],['volume','peso','peso toneladas','peso t'],['destino']];
+     layout=fields.map(aliases=>names.findIndex(n=>aliases.includes(n)));
+     found=[0,2,3,4].every(i=>layout[i]>=0);
+    }else if(kind==='patio'){
      const names=cells.map(key);layout=['local','date','patio','pesagem','fila de entrada','fila critica','fila de saida'].map(k=>names.findIndex(n=>n===k||(k==='date'&&n==='data')));found=layout.every(i=>i>=0);
     }else if(kind==='loading'){
      const names=cells.map(key);layout=['inicio fila','fila min','carga min','amarracao min','tempo campo min','grua realizada','inicio viagem','id klaze'].map(k=>names.indexOf(k));found=layout.every(i=>i>=0);layout.push(names.indexOf('grua programada'));
@@ -261,6 +266,14 @@ const Fonte=(()=>{
      const booked=at(layout)??indications.get(scheduleKey(when,cells[1],windowStart,cells[3]))??null;
      rows.push([when,val(cells[1]),windowStart,val(cells[3]),val(cells[4]),val(cells[5]),num(cells[6]),val(cells[7]),val(cells[8]),
       at(9),at(10),num(cells[11]),at(12),num(cells[13]),num(cells[14]),at(15),at(16),at(17),num(cells[18]),num(cells[19]),val(cells[20]),windowEnd,booked]);
+     continue;
+    }
+    if(kind==='realizado'){
+     const [when,receipt,talhao,bloco,volume,destination]=layout.map(i=>cells[i]);
+     const stamp=day(date(when,mac)), weight=num(volume);
+     if(stamp&&weight>0&&(has(talhao)||has(bloco))){
+      rows.push([stamp,val(receipt),val(talhao),val(bloco),Math.round(weight*100)/100,val(destination)]);
+     }else skipped++;
      continue;
     }
     if(kind==='klaze-integracao'){
@@ -326,6 +339,7 @@ const Fonte=(()=>{
    if(missingTempoColumns.length)throw Error('Colunas obrigatórias ausentes na base MAX: '+missingTempoColumns.join(', ')+'.');
    throw Error('Confira a aba MAX e os cabeçalhos de tempo, distância e filtros do extrato original.');
   }
+  if(kind==='realizado')throw Error('Confira as colunas Dia, Talhão, Bloco e Volume (peso em toneladas) na planilha de Realizado.');
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
