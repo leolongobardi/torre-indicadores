@@ -146,15 +146,44 @@ const Fonte=(()=>{
   }
   return date(value,mac);
  }
- async function detailSheet(zip,workbook){
-  const sheet=[...workbook.matchAll(/<(?:[\w.-]+:)?sheet\s+([^>]+)>/g)].find(m=>key(att(m[1],'name'))==='detalhe');
-  if(!sheet)throw Error('O arquivo de Agendamento precisa conter a aba Detalhe.');
+ async function scheduleSheet(zip,workbook,name){
+  const sheet=[...workbook.matchAll(/<(?:[\w.-]+:)?sheet\s+([^>]+)>/g)].find(m=>key(att(m[1],'name'))===name);
+  if(!sheet)return null;
   const relations=await zip.file('xl/_rels/workbook.xml.rels')?.async('string')||'';
   const rel=[...relations.matchAll(/<(?:[\w.-]+:)?Relationship\s+([^>]+)>/g)].find(m=>att(m[1],'Id')===att(sheet[1],'r:id'));
   const target=rel&&att(rel[1],'Target');
   const path=target&&(target.startsWith('/')?target.slice(1):'xl/'+target);
-  if(!path||!zip.file(path))throw Error('A aba Detalhe está ilegível.');
+  if(!path||!zip.file(path))throw Error('A aba '+name+' está ilegível.');
   return path;
+ }
+ const scheduleWindow=(value,base,mac)=>{
+  const endpoints=String(value??'').split(/\s+(?:a|às|[-–—])\s+|(?<=\d{2}:\d{2})[-–—](?=\d{1,2}:)/);
+  const start=scheduleTime(endpoints.length>1?endpoints[0]:value,base,mac);
+  let end=endpoints.length>1?scheduleTime(endpoints[1],base,mac):null;
+  if(end&&start&&end<start)end=new Date(Date.parse(end+'Z')+86400000).toISOString().slice(0,19);
+  return [start,end];
+ };
+ const scheduleKey=(day,crane,window,truck)=>JSON.stringify([day,key(crane).replace(/ /g,''),window,key(truck).replace(/ /g,'')]);
+ const indicationColumns=cells=>{
+  const names=cells.map(key);
+  return names.findIndex(n=>['indicado as','horario da indicacao','data hora da indicacao','horario da contratacao','data hora da contratacao','contratado as','agendado as'].includes(n));
+ };
+ async function scheduleIndications(zip,workbook,strings,mac){
+  const path=await scheduleSheet(zip,workbook,'indicacoes'), result=new Map();
+  if(!path)return result;
+  const sheet=await zip.file(path).async('string');
+  let column=-1;
+  for(const line of sheet.matchAll(/<(?:[\w.-]+:)?row(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?row>/g)){
+   const row=parseCells(line[1],strings);
+   if(column<0){column=indicationColumns(row);continue;}
+   const base=day(date(row[0],mac));
+   if(!base||!has(row[1])||!has(row[3]))continue;
+   const [window]=scheduleWindow(row[2],base,mac), actual=scheduleTime(row[column],base,mac);
+   if(!window||!actual)continue;
+   const k=scheduleKey(base,row[1],window,row[3]), previous=result.get(k);
+   result.set(k,previous===undefined||previous===actual?actual:null);
+  }
+  return result;
  }
  async function spreadsheet(kind,file){
   if(file.size>30_000_000)throw new Error('O arquivo excede o limite de 30 MB.');
@@ -165,7 +194,10 @@ const Fonte=(()=>{
   const strings=Array.from(stringsXml.matchAll(/<(?:[\w.-]+:)?si(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?si>/g),r=>texts(r[1]));
   const workbook=await zip.file('xl/workbook.xml')?.async('string')||'';
   const mac=/date1904="(?:true|1)"/.test(workbook);
-  const sheets=kind==='agendamento'?[await detailSheet(zip,workbook)]:Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort();
+  const detail=kind==='agendamento'?await scheduleSheet(zip,workbook,'detalhe'):null;
+  if(kind==='agendamento'&&!detail)throw Error('O arquivo de Agendamento precisa conter a aba Detalhe.');
+  const indications=detail?await scheduleIndications(zip,workbook,strings,mac):new Map();
+  const sheets=detail?[detail]:Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort();
   for(const name of sheets){
    const sheet=await zip.file(name).async('string');
    const rowPattern=/<(?:[\w.-]+:)?row(?=\s|>)[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?row>/g;
@@ -193,6 +225,7 @@ const Fonte=(()=>{
     }else if(kind==='agendamento'){
      const names=cells.map(key);
      found=['dia','grua','janela','frota'].every((label,i)=>names[i]===label);
+     if(found)layout=indicationColumns(cells);
     }else if(kind==='klaze-integracao'||kind==='max-integracao'){
      const names=cells.map(key);
      const find=aliases=>names.findIndex(n=>aliases.includes(n));
@@ -212,13 +245,10 @@ const Fonte=(()=>{
      const when=day(date(cells[0],mac));
      if(!when){skipped++;continue;}
      const at=i=>scheduleTime(cells[i],when,mac);
-     const windowValue=String(cells[2]??'');
-     const endpoints=windowValue.split(/\s+(?:a|às|[-–—])\s+|(?<=\d{2}:\d{2})[-–—](?=\d{1,2}:)/);
-     const windowStart=endpoints.length>1?scheduleTime(endpoints[0],when,mac):at(2);
-     let windowEnd=endpoints.length>1?scheduleTime(endpoints[1],when,mac):null;
-     if(windowEnd&&windowStart&&windowEnd<windowStart)windowEnd=new Date(Date.parse(windowEnd+'Z')+86400000).toISOString().slice(0,19);
+     const [windowStart,windowEnd]=scheduleWindow(cells[2],when,mac);
+     const booked=at(layout)??indications.get(scheduleKey(when,cells[1],windowStart,cells[3]))??null;
      rows.push([when,val(cells[1]),windowStart,val(cells[3]),val(cells[4]),val(cells[5]),num(cells[6]),val(cells[7]),val(cells[8]),
-      at(9),at(10),num(cells[11]),at(12),num(cells[13]),num(cells[14]),at(15),at(16),at(17),num(cells[18]),num(cells[19]),val(cells[20]),windowEnd]);
+      at(9),at(10),num(cells[11]),at(12),num(cells[13]),num(cells[14]),at(15),at(16),at(17),num(cells[18]),num(cells[19]),val(cells[20]),windowEnd,booked]);
      continue;
     }
     if(kind==='klaze-integracao'){

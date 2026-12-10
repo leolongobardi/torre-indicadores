@@ -224,3 +224,5 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
  .schedule-results :is(td,th){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .schedule-results td .schedule-cell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+.schedule-scatter{display:block;width:100%;height:auto;font:11px system-ui;fill:#2b403a}
+.schedule-abbrev{font-size:11px;line-height:1.5}
