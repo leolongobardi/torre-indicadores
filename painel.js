@@ -73,10 +73,10 @@ function stacked(rows,colors,daily=false,cap=null){
   return `<div class="column-item ${annual?'annual':''}" title="${text(details)}">${volume==null?'':'<small class="vol-num" style="background:linear-gradient(to top,#dcebf3 '+(volume/peakVolume*100)+'%,transparent 0)">'+f(volume,0)+'</small>'}<div class="column-shaft"><b>${vals.every(v=>v==null)?'—':f(total)}</b><div class="bar-stack">${vals.map((v,j)=>`<i style="height:${Math.max(0,(v||0)/max*153)}px;background:${colors[j]}"></i>`).join('')}</div></div><span>${label}</span></div>`;
  }).join('')}</div></div>`;
 }
-function labeledBars(items,colors,labels,ratios=null,{maximum=0,decimals=0}={}){
+function labeledBars(items,colors,labels,ratios=null,{maximum=0,decimals=0,cell=84}={}){
  if(!items.length)return note('Nenhum registro no recorte.');
  const total=xs=>xs.reduce((a,b)=>a+b,0), max=Math.max(1,maximum,...items.map(([,xs])=>total(xs)));
- const cell=84, top=26, height=160, base=top+height, width=items.length*cell;
+ const top=26, height=160, base=top+height, width=items.length*cell, barWidth=Math.min(96,cell*.55);
  const x=i=>cell*(i+.5), y=v=>base-height*v/max, ry=v=>base-height*v;
  const line=ratios?'<polyline fill="none" stroke="#142d44" stroke-width="2" points="'+ratios.map((v,i)=>x(i)+','+ry(v)).join(' ')+'"/>':'';
  const labelsBelow=[];
@@ -88,7 +88,7 @@ function labeledBars(items,colors,labels,ratios=null,{maximum=0,decimals=0}={}){
    const bottom=y(n), end=y(n+v); n+=v;
    const inside=bottom-end>=14;
    if(!inside)small.push([j,v]);
-   return `<rect x="${x(i)-23}" y="${end}" width="46" height="${bottom-end}" fill="${colors[j]}"><title>${text(labels[j])} ${f(v,decimals)}</title></rect>`+
+   return `<rect x="${x(i)-barWidth/2}" y="${end}" width="${barWidth}" height="${bottom-end}" fill="${colors[j]}"><title>${text(labels[j])} ${f(v,decimals)}</title></rect>`+
     (inside?`<text x="${x(i)}" y="${(bottom+end)/2+4}" fill="#fff">${f(v,decimals)}</text>`:'');
   }).join('');
   labelsBelow.push(small);
@@ -947,34 +947,28 @@ async function loadSchedule(input){
  finally{scheduleBusy=false;if(nav()==='ciclo'&&['agendamento','agendamentoDia'].includes(state.cycleTab))render();}
 }
 function schedulingProblems(items,order,colors){
- const points=items.filter(x=>x.r[22]);
- if(!points.length)return panel('Análise de problemas','',note('Sem horário de contratação no recorte. Reimporte o XLSX com a aba Indicações e a coluna Indicado às.'));
+ const points=items.filter(x=>x.r[22]&&x.status!=='Sem dados');
+ if(!points.length)return panel('Análise de problemas','',note(items.some(x=>x.r[22])?'Nenhuma chegada comparável no recorte.':
+  'Sem horário de contratação no recorte. Reimporte o XLSX com a aba Indicações e a coluna Indicado às.'));
  const minuteOf=value=>60*Number(value.slice(11,13))+Number(value.slice(14,16))+Number(value.slice(17,19))/60;
- const deviation=x=>x.delta===null?null:x.delta<0?x.delta:Math.max(0,x.late);
- const values=points.map(deviation).filter(Number.isFinite);
+ const deviation=x=>x.delta<0?x.delta:Math.max(0,x.late);
+ const values=points.map(deviation);
  const lo=Math.min(-10,...values), hi=Math.max(10,...values);
- const low=lo-Math.max(10,(hi-lo)*.14);
- const x=m=>54+m/1440*530, y=v=>175-(v-low)/(hi-low)*145;
+ const x=m=>54+m/1440*530, y=v=>175-(v-lo)/(hi-lo)*145;
  const hourTicks=[0,3,6,9,12,15,18,21,24];
  const ticks=hourTicks.map(h=>`<line x1="${x(h*60)}" x2="${x(h*60)}" y1="24" y2="175" stroke="#dbe7df"/><text x="${x(h*60)}" y="195" text-anchor="middle">${h}h</text>`).join('');
  const bands=[lo,0,hi].map(v=>`<text x="48" y="${y(v)+4}" text-anchor="end">${f(v,0)}</text>`).join('');
  const marks=points.map(item=>{
   const delta=deviation(item), pos=order.indexOf(item.status), stamp=item.r[22];
-  const tip=[item.r[3]??'Sem prefixo',dateBr(stamp.slice(0,10))+' '+stamp.slice(11,16),item.status,delta===null?'':min(delta)].filter(Boolean).join(' · ');
-  return `<circle cx="${x(minuteOf(stamp))}" cy="${delta===null?y(low):y(delta)}" r="4" fill="${colors[pos]}" stroke="#fff" stroke-width="1" opacity=".94"><title>${text(tip)}</title></circle>`;
+  const tip=[item.r[3]??'Sem prefixo','Contratação '+dateBr(stamp.slice(0,10))+' às '+stamp.slice(11,16).replace(':','h'),item.status,min(delta)].filter(Boolean).join(' · ');
+  return `<circle cx="${x(minuteOf(stamp))}" cy="${y(delta)}" r="4" fill="${colors[pos]}" stroke="#fff" stroke-width="1" opacity=".94"><title>${text(tip)}</title></circle>`;
  }).join('');
  const drawing=`<svg role="img" aria-label="Dispersão por hora da contratação e desvio de chegada em minutos" viewBox="0 0 610 212" class="schedule-scatter">
   ${ticks}${bands}<line x1="54" x2="584" y1="${y(0)}" y2="${y(0)}" stroke="#314c43"/>
-  ${points.some(p=>p.delta===null)?'<text x="48" y="179" text-anchor="end">Sem dado</text>':''}${marks}<text x="319" y="208" text-anchor="middle">Horário da contratação</text></svg>`;
- const hourly=[...group(points,point=>Number(point.r[22].slice(11,13)))].map(([h,rows])=>{
-  const comparable=rows.filter(r=>r.status!=='Sem dados');
-  return {h,n:comparable.length,issues:comparable.filter(r=>r.status!=='No prazo').length};
- }).filter(r=>r.issues).sort((a,b)=>b.issues-a.issues||b.issues/b.n-a.issues/a.n||a.h-b.h);
- const peak=hourly[0];
- const detail=peak?note('Mais desvios às '+hour(peak.h)+': '+f(peak.issues,0)+' de '+f(peak.n,0)+' chegadas comparáveis.'):'';
+  ${marks}<text x="319" y="208" text-anchor="middle">Horário da contratação</text></svg>`;
  return panel('Análise de problemas','Desvio de chegada em minutos por horário da contratação.',drawing+
-  legend(order.map((label,i)=>[colors[i],label]))+detail+
-  note(f(points.length,0)+' de '+f(items.length,0)+' agendamentos com horário de contratação.'));
+  legend(order.flatMap((label,i)=>label==='Sem dados'?[]:[[colors[i],label]])));
+
 }
 function scheduleReport(dailyOnly=false){
  const {filters:scheduleFilters,table:scheduleTableFilters}=scheduleViews[dailyOnly?'agendamentoDia':'agendamento'];
@@ -1038,8 +1032,8 @@ function scheduleReport(dailyOnly=false){
   return [dateBr(day),f(all,0),...counts.map(v=>f(v,0)),pct(counts[0],all-counts[5])];
  });
  const ranked=(title,buckets,month)=>panel(title,'',labeledBars(buckets.map(([day,count])=>
-  [month?monthShort(day)+'/'+day.slice(2,4):iso(day),count]),colors,order));
- const arrivalPlots=dailyOnly?'<div class="cycle-periods">'+ranked('Chegadas por dia',days,false)+schedulingProblems(scoped,order,colors)+'</div>':'<div class="cycle-periods">'+ranked('Chegadas por mês',months,true)+ranked('Chegadas por dia',days,false)+'</div>';
+  [month?monthShort(day)+'/'+day.slice(2,4):iso(day),count]),colors,order,null,{cell:dailyOnly?220:84}));
+ const arrivalPlots=dailyOnly?'<div class="cycle-periods schedule-day-pair">'+ranked('Chegadas por dia',days,false)+schedulingProblems(scoped,order,colors)+'</div>':'<div class="cycle-periods">'+ranked('Chegadas por mês',months,true)+ranked('Chegadas por dia',days,false)+'</div>';
  const rank=(title,key,list)=>panel(title,'',table([key,'Atrasos','Críticos','Atraso médio'],list.slice(0,5).map(([label,count,avg,criticalCount])=>[text(label),f(count,0),f(criticalCount,0),min(avg)])));
  const indications=[...group(scoped,x=>x.r[5]??'Sem informação')].sort((a,b)=>b[1].length-a[1].length);
  const indicationColors=['#268160','#d29a31','#bb5a42','#526d8c','#8668a1','#778281'];
@@ -1106,13 +1100,16 @@ function scheduleReport(dailyOnly=false){
  const tables=table(headings,prepared(rows),'schedule-results',i=>'arrival-'+tableStatus(rows[i]));
  const missingRows=missingRecord.slice().sort(sourceOrder);
  const missingTable=table(headings,prepared(missingRows),'schedule-results',i=>'arrival-'+tableStatus(missingRows[i]));
+ const colorLegend=dailyOnly?'<div class="schedule-table-legend" aria-label="Legenda das cores da tabela">'+
+  [['ontime','No prazo'],['early','Antecipada'],['early-critical','Antecipação crítica'],['late','Atrasada'],['late-critical','Atraso crítico'],['missing','Sem dados']]
+   .map(([kind,label])=>'<span class="arrival-'+kind+'">'+label+'</span>').join('')+'</div>':'';
  const abbreviationLegend=dailyOnly?'<p class="note schedule-abbrev"><strong>Abreviações de Agendamentos e realização</strong> '+labels.map((label,i)=>
   label===fullLabels[i]?'':text(label)+' = '+text(fullLabels[i])).filter(Boolean).join(' · ')+'</p>':'';
  return header+controls+summary+note('Na chegada e na saída, até 10 min de desvio ficam no prazo. Acima de 60 min, o desvio é crítico. A aderência considera as chegadas com horário real e janela comparável.')+
   arrivalPlots+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
   indicationPie+topPanel('Top 5 saídas atrasadas',topDepartures,'departure')+'</div>'+
   panel('Aderência por dia','',table(['Dia','Agendamentos',...order,'Aderência'],daily))+timing+
-  panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager)+panel('Cargas sem registro (Não foi possível registrar o carregamento)','',missingTable)+abbreviationLegend+upload;
+  panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager+colorLegend)+panel('Cargas sem registro (Não foi possível registrar o carregamento)','',missingTable)+abbreviationLegend+upload;
 }
 
 const syncKinds=['klaze-integracao','max-integracao'];

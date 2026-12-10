@@ -225,4 +225,16 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
  .schedule-results td .schedule-cell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 .schedule-scatter{display:block;width:100%;height:auto;font:11px system-ui;fill:#2b403a}
-.schedule-abbrev{font-size:11px;line-height:1.5}
+.schedule-abbrev{font-size:12px;line-height:1.5}
+.schedule-day-pair .labeled-bars>div{margin-inline:auto}
+@media(min-width:801px){
+ .schedule-day-pair .schedule-scatter,.schedule-day-pair .labeled-bars svg{height:212px}
+}
+.schedule-table-legend{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px;font-size:11px}
+.schedule-table-legend span{padding:3px 7px;border-radius:4px}
+.schedule-table-legend .arrival-ontime{background:#e0f3e7}
+.schedule-table-legend .arrival-early{background:#fff2c5}
+.schedule-table-legend .arrival-early-critical{background:#f8db92;color:#5c3908}
+.schedule-table-legend .arrival-late{background:#fbe4e2}
+.schedule-table-legend .arrival-late-critical{background:#f6c6c6;color:#662021}
+.schedule-table-legend .arrival-missing{background:#f3f5f7}
