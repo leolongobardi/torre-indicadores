@@ -315,3 +315,34 @@ test('Exportação XLSX preserva tipos, IDs e texto sem fórmulas',async()=>{
  assert.equal(new Set(names).size,2);
  assert.ok(names.every(x=>x.length<=31));
 });
+
+test('Aderência Diário dá prioridade a rota.areaDestino, separa pátio e agrupa em seis horas',async()=>{
+ const csv='timestamp;dispatchId;responseData.success;responseData.message;message\n'+
+  '2026-12-09T10:00:00;rota;Sim;OK;rota.areaDestino obrigatório\n2026-12-09T11:00:00;rota;Sim;OK;\n2026-12-09;ok;Sim;rota.areaDestino;OK';
+ const log=await Fonte.spreadsheet('max-integracao',new File([csv],'max.csv'));
+ assert.equal(log.rows[0][6],'rota.areaDestino obrigatório');
+ const legacy=await Fonte.make('max-integracao','Antigo.csv',log.rows.map(r=>r.slice(0,6)));
+ assert.equal(log.id,legacy.id);
+ const day='2026-12-09';
+ const trip=(id,plot,crane,time)=>[day,id,plot,null,crane,null,null,null,time&&day+'T'+time+':00'];
+ const rows=[trip('rota','T01','MQG1','05:59'),trip('ok','T01','MA24','06:00'),
+  trip('p','T02',' ma24 ','12:30'),trip('c','T02','MQG1','23:59'),trip('s',null,null,null)];
+ const daily=TempoCiclo.integration(rows,log.rows,null,true);
+ assert.deepEqual(daily.daily,[[day,[1,1,2,1]]]);
+ assert.deepEqual(daily.byTalhao,[['T01',1]]);
+ assert.deepEqual(daily.hourly,[
+  [day+'T00',[0,1,0,0]],[day+'T06',[1,0,0,0]],[day+'T12',[0,0,0,1]],[day+'T18',[0,0,1,0]],[day+'Tsem hora',[0,0,1,0]]
+ ]);
+ assert.deepEqual(TempoCiclo.integration(rows,log.rows).daily,[[day,[2,0,3]]]);
+ const c=context([]);
+ c.location.hash='#tempo/aderenciaDia';
+ c.testCatalog=[{kind:'klaze-integracao',rows},log];
+ const source=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('adherenceCatalog=[]','adherenceCatalog=testCatalog');
+ vm.runInNewContext(source+';startDashboard()',c);
+ const html=c.document.main.innerHTML;
+ assert.match(html,/Viagens não enviadas - Pátio/);
+ assert.match(html,/00h–06h/);
+ assert.match(html,/18h–24h/);
+ assert.match(html,/Não enviado para MAX<\/h2>[\s\S]*?<th scope="col">Talhão<\/th>/);
+ assert.doesNotMatch(html,/Detalhamento de dados inválidos ou obrigatórios|Demais rotas/);
+});

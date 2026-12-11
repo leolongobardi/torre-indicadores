@@ -72,7 +72,11 @@ const Fonte=(()=>{
   const names=cells.map(v=>key(v).replace(/ /g,''));
   const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
   return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
-   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data']),find(['bodyprefixoveiculo','prefixoveiculo','prefixo'])];
+   find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data']),find(['bodyprefixoveiculo','prefixoveiculo','prefixo']),find(['message'])];
+ };
+ const maxLogRow=(cells,cols,mac)=>{
+  const [id,success,responseMessage,talhao,stamp,prefixo,message]=cols.map(i=>cells[i]);
+  return val(id)?[day(date(typeof stamp==='string'?stamp.trim():stamp,mac)),val(id),key(success),val(responseMessage),val(talhao),val(prefixo),...(cols[6]>=0?[val(message)]:[])]:null;
  };
  const validLogColumns=cols=>cols.slice(0,3).every(i=>i>=0);
  const csvSeparators=[',',';','\t','|'];
@@ -122,8 +126,8 @@ const Fonte=(()=>{
   let skipped=0;
   for(const row of data){
    if(!row.some(has))continue;
-   const [id,success,message,talhao,stamp,prefixo]=cols.map(i=>row[i]);
-   if(val(id))rows.push([day(date(val(stamp))),val(id),key(success),val(message),val(talhao),val(prefixo)]);else skipped++;
+   const record=maxLogRow(row,cols);
+   if(record)rows.push(record);else skipped++;
   }
   if(!rows.length)throw Error('O CSV da MAX não tem linhas com dispatchId.');
   return make('max-integracao',file.name,rows,skipped);
@@ -284,8 +288,8 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='max-integracao'){
-     const [id,success,message,talhao,stamp,prefixo]=layout.map(i=>cells[i]);
-     if(val(id))rows.push([day(date(stamp,mac)),val(id),key(success),val(message),val(talhao),val(prefixo)]);else skipped++;
+     const record=maxLogRow(cells,layout,mac);
+     if(record)rows.push(record);else skipped++;
      continue;
     }
     if(kind==='tempo'){

@@ -132,12 +132,17 @@ const TempoCiclo=(()=>{
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
  const integrationId=id=>String(id??'').trim().toLowerCase();
- function integration(klaze,max,collect){
+ const unsentYard=trip=>/^MA/i.test(String(trip[4]??'').trim());
+ function integration(klaze,max,collect,dailyOnly=false){
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
   const attempts=new Map();
-  for(const [,id,success,message,talhao] of max){
-   const key=integrationId(id);
-   if(key&&!isSuccess(attempts.get(key)?.success))attempts.set(key,{success,message,talhao});
+  const counts=()=>dailyOnly?[0,0,0,0]:[0,0,0];
+  for(const [,id,success,message,talhao,,logMessage] of max){
+   const key=integrationId(id), previous=attempts.get(key);
+   const routeError=dailyOnly&&/rota\.areaDestino/i.test(logMessage??'');
+   if(key&&(!previous||(!previous.routeError&&(routeError||!isSuccess(previous.success))))){
+    attempts.set(key,{success,message,talhao,logMessage,routeError});
+   }
   }
   const cause=message=>{
    const s=String(message??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -165,28 +170,35 @@ const TempoCiclo=(()=>{
    const key=integrationId(id);
    if(!key||seen.has(key))continue;
    seen.add(key);
-   const row=daily.get(day)??[0,0,0];
+   const row=daily.get(day)??counts();
    const attempt=attempts.get(key);
-   const status=!attempt?2:isSuccess(attempt.success)?0:1;
+   const status=!attempt?(dailyOnly&&unsentYard(trip)?3:2):!attempt.routeError&&isSuccess(attempt.success)?0:1;
    row[status]++;
    daily.set(day,row);
-   const slot=day+'T'+(start?.slice(11,13)||'sem hora');
-   const hour=hourly.get(slot)??[0,0,0];
+   const clock=start?.slice(11,13);
+   const bucket=dailyOnly&&clock?String(Math.floor(Number(clock)/6)*6).padStart(2,'0'):clock;
+   const slot=day+'T'+(bucket||'sem hora');
+   const hour=hourly.get(slot)??counts();
    hour[status]++;
    hourly.set(slot,hour);
    if(status===0)integrated.push([day,key]);
-   if(status===2)unsent.push(trip);
-   const reason=status===2?'Não enviado para MAX':status===1?cause(attempt.message):null;
-   if(collect)collect(trip,status,reason,attempt,reason==='Dados inválidos ou obrigatórios'?invalidReason(attempt.message):null,slot);
+   if(status>=2)unsent.push(trip);
+   const reason=status===3?'Não enviado para MAX - Pátio':status===2?'Não enviado para MAX':attempt.routeError?
+    'Dados inválidos ou obrigatórios':status===1?cause(attempt.message):null;
+   const detail=reason==='Dados inválidos ou obrigatórios'?invalidReason(attempt.routeError?attempt.logMessage:attempt.message):null;
+   if(collect)collect(trip,status,reason,attempt,detail,slot);
    if(status){
     reasons.set(reason,(reasons.get(reason)??0)+1);
     if(reason==='Dados inválidos ou obrigatórios'){
-     const plot=attempt.talhao??'Talhão não informado';
+     const plot=attempt.talhao??(dailyOnly?trip[2]:null)??'Talhão não informado';
      byTalhao.set(plot,(byTalhao.get(plot)??0)+1);
-     const detail=invalidReason(attempt.message);
      invalidDetails.set(detail,(invalidDetails.get(detail)??0)+1);
     }
    }
+  }
+  if(dailyOnly)for(const day of daily.keys())for(const h of ['00','06','12','18']){
+   const slot=day+'T'+h;
+   if(!hourly.has(slot))hourly.set(slot,counts());
   }
   return {daily:[...daily],hourly:[...hourly].sort(([a],[b])=>a.localeCompare(b)),integrated,unsent,invalidDetails:[...invalidDetails].sort((a,b)=>b[1]-a[1]),byTalhao:[...byTalhao].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')),reasons:[...reasons].sort((a,b)=>b[1]-a[1])};
  }
@@ -207,6 +219,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {truckDay,integration,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;
