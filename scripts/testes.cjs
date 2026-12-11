@@ -197,7 +197,9 @@ test('Completude cruza só IDs integrados, reúne etapas entre dias e aparece s�
  const rows=[1,2,2,3,4].map(step=>[second,' a ',null,null,step]);
  rows.push([second,'b',null,null,3],[second,'b',null,null,5],[second,'c',null,null,1]);
  const report=TempoCiclo.integration(klaze,max);
- assert.deepEqual(TempoCiclo.cycleCoverage(report.integrated,rows),{
+ const {byId,...coverage}=TempoCiclo.cycleCoverage(report.integrated,rows);
+ assert.deepEqual([...byId.get('a')],[1,2,3,4]);
+ assert.deepEqual(coverage,{
   daily:[{period:first,total:1,complete:1,coverage:[1,1,1,1]},{period:second,total:2,complete:0,coverage:[0,0,1,0]}],
   monthly:[{period:'2026-12',total:3,complete:1,coverage:[1,1,2,1]}]
  });
@@ -292,4 +294,24 @@ test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>
    assert.doesNotMatch(html,/Blocos sem talhão/);
   }
  }
+});
+
+test('Exportação XLSX preserva tipos, IDs e texto sem fórmulas',async()=>{
+ const {workbook}=require('../exportacao.js');
+ const name='Viagens | análise: mensal / diária';
+ const buffer=await workbook([
+  {title:name,headers:['ID','Tempo min','Considerado','Texto'],rows:[['000071',62.125,true,'=Teste<&']]},
+  {title:name,headers:['Campo','Valor'],rows:[['Ausente',null]]}
+ ],JSZip);
+ const zip=await JSZip.loadAsync(buffer);
+ const data=await zip.file('xl/worksheets/sheet1.xml').async('string');
+ const manifest=await zip.file('xl/workbook.xml').async('string');
+ assert.match(data,/<v>62\.125<\/v>/);
+ assert.match(data,/<c r="C2" t="b"><v>1<\/v>/);
+ assert.match(data,/000071/);
+ assert.match(data,/=Teste&lt;&amp;/);
+ assert.doesNotMatch(data,/<f>/);
+ const names=[...manifest.matchAll(/<sheet name="([^"]+)"/g)].map(r=>r[1]);
+ assert.equal(new Set(names).size,2);
+ assert.ok(names.every(x=>x.length<=31));
 });

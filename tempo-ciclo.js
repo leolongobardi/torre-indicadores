@@ -92,7 +92,7 @@ const TempoCiclo=(()=>{
    km:average(identified.map(t=>t.km)),expected:average(identified.map(t=>t.expected)),kmDelta:average(identified.map(t=>t.kmDelta)),
    kmCount:identified.filter(t=>t.kmDelta!=null).length,processes};
  }
- function truckDay(rows,day,truckKey){
+ function truckDay(rows,day,truckKey,collect){
   const first=Date.parse(day+'T00:00:00Z');
   const last=first+86_400_000;
   const trucks=new Map();
@@ -106,6 +106,7 @@ const TempoCiclo=(()=>{
    const key=truckKey(row[3]);
    if(!key)continue;
    const truck=trucks.get(key)??{prefix:row[3],spans:[],invalid:0};
+   if(collect)collect(row,key,overlaps?Math.max(start,first):null,overlaps?Math.min(end,last):null);
    if(overlaps)truck.spans.push([Math.max(start,first),Math.min(end,last)]);
    else truck.invalid++;
    trucks.set(key,truck);
@@ -131,7 +132,7 @@ const TempoCiclo=(()=>{
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
  const integrationId=id=>String(id??'').trim().toLowerCase();
- function integration(klaze,max){
+ function integration(klaze,max,collect){
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
   const attempts=new Map();
   for(const [,id,success,message,talhao] of max){
@@ -175,8 +176,9 @@ const TempoCiclo=(()=>{
    hourly.set(slot,hour);
    if(status===0)integrated.push([day,key]);
    if(status===2)unsent.push(trip);
+   const reason=status===2?'Não enviado para MAX':status===1?cause(attempt.message):null;
+   if(collect)collect(trip,status,reason,attempt,reason==='Dados inválidos ou obrigatórios'?invalidReason(attempt.message):null,slot);
    if(status){
-    const reason=status===2?'Não enviado para MAX':cause(attempt.message);
     reasons.set(reason,(reasons.get(reason)??0)+1);
     if(reason==='Dados inválidos ou obrigatórios'){
      const plot=attempt.talhao??'Talhão não informado';
@@ -203,7 +205,7 @@ const TempoCiclo=(()=>{
    }
    return {period,total:entries.length,complete,coverage};
   });
-  return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7))};
+  return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
  return {truckDay,integration,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();

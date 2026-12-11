@@ -371,7 +371,7 @@ const Fonte=(()=>{
    const arrival=early[0]??firstP;
    const r=a[0];
    const clean=q.length===1&&p.length===1&&!!q[0][9]&&q[0][9]<=p[0][6];
-   movements.push([day(arrival),r[2],r[4],r[3],minute(arrival),q.length?round(meanSum(q,10)):null,p.length?round(meanSum(p,10)):null,q.length,p.length,clean,p.length?null:q.map(r=>r[1]).join(', ')]);
+   movements.push([day(arrival),r[2],r[4],r[3],minute(arrival),q.length?round(meanSum(q,10)):null,p.length?round(meanSum(p,10)):null,q.length,p.length,clean,p.length?null:q.map(r=>r[1]).join(', '),arrival,q.map(r=>r[1]),p.map(r=>r[1])]);
    for(const row of a){
     const k=row[0]+'|'+row[2];
     if(!days.has(k))days.set(k,[row[0],row[2],0,0,0,0,0,0]);
@@ -387,7 +387,7 @@ const Fonte=(()=>{
    pump:pump.filter(r=>month&&r[0].startsWith(month)).sort(order),
    audit:{source:sourceCount,rows:byId.size}};
  }
- function consolidateCycle(sources){
+ function consolidateCycle(sources,collect){
   let rows=0,noId=0,invalidMinutes=0,unmapped=0;
   const unique=new Map(),trips=[],statuses=['fila de carga','fila critica de carga','carregamento','amarracao de carga'];
   for(const source of sources)for(const r of source.rows){
@@ -400,6 +400,7 @@ const Fonte=(()=>{
   }
   for(const [id,events] of unique){
    const a=[...events.values()].sort((x,y)=>(x[11]??x[0]).localeCompare(y[11]??y[0]));
+   if(collect)collect(id,a);
    rows+=a.length;
    const sets=[1,2,3,4].map(n=>a.filter(r=>r[9]===n));
    let mask=0;
@@ -453,7 +454,7 @@ const Fonte=(()=>{
   }
   return index;
  }
- function fenceBreakdown(trips,index){
+ function fenceBreakdown(trips,index,collect){
   const totals=new Map();let matched=0,minutes=0;
   for(const trip of trips){
    const edges=[];
@@ -472,7 +473,9 @@ const Fonte=(()=>{
    for(const [time,label,delta] of edges){
     if(time>prev&&active.size){
      const name=[...active.keys()].sort().join(' + ');
-     totals.set(name,(totals.get(name)||0)+(time-prev)/60000);
+     const segment=(time-prev)/60000;
+     totals.set(name,(totals.get(name)||0)+segment);
+     if(collect)collect(trip,name,prev,time,segment);
     }
     const n=(active.get(label)||0)+delta;if(n)active.set(label,n);else active.delete(label);
     prev=time;
@@ -483,6 +486,6 @@ const Fonte=(()=>{
  function consolidate(sources){
   return {fences:fenceIndex(sources.filter(s=>s.kind==='fence')),fuel:consolidateFuel(sources.filter(s=>s.kind==='fuel')),cycle:consolidateCycle(sources.filter(s=>s.kind==='cycle'))};
  }
- return {spreadsheet,make,consolidate,fenceIndex,fenceBreakdown};
+ return {spreadsheet,make,consolidate,consolidateCycle,fenceIndex,fenceBreakdown};
 })();
 if(typeof module!=='undefined')module.exports=Fonte;
