@@ -104,7 +104,8 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
   ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
   ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']],
-  ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']]
+  ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']],
+  ['realizado',['2026-12-01','r3','T2','B2',35,'D1','G1','M1','P1','2026-12-01T12:30:00']]
  ]){
   const source=await Fonte.make(kind,'Arquivo novo dezembro.xlsm',[row]);
   const content=gzipSync(JSON.stringify(source.rows)).toString('base64');
@@ -240,17 +241,19 @@ test('Por Caminhão recorta na meia-noite e une registros sobrepostos do mesmo p
 });
 
 
-test('Peso Desvio separa os recortes e soma o impacto abaixo de 38 t uma vez por carga',()=>{
+test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>{
  const rows=[
   ['2026-12-08','r1','T1','B1',40,'D1'],['2026-12-08','r2','T1','B1',30,'D1'],
   ['2026-12-09','r3','T1','B1',37,'D1'],['2026-12-09','r4',null,'B1',36,'D1','G2'],
-  ['2026-12-09','r5','T2','B2',38,'D1','G3']
+  ['2026-12-09','r5','T2','B2',38,'D1','G3'],
+  ['2026-12-09','r6','T2','B2',30,'D1','G3','M1','P1','2026-12-09T13:30:00'],
+  ['2026-12-09','r7','T3','B1',35,'D1','G4'],['2026-12-09','r8','T3','B1',37,'D1','G4']
  ];
  const entity={id:'pesos',kind:'realizado',rows};
  const reimport={id:'novo',kind:'realizado',rows:[['2026-12-08','r2','T1','B1',30,'D1','G1']]};
  const source=fs.readFileSync(path.join(root,'painel.js'),'utf8')
   .replace("const weightFilters={dia:'',inicio:'',fim:''};","const weightFilters={dia:'2026-12-09',inicio:'2026-12-07',fim:'2026-12-09'};");
- for(const [route,impact] of [['peso','11,00'],['diario','3,00']]){
+ for(const [route,impact] of [['peso','23,00'],['diario','7,00']]){
   const c=context([entity,reimport]);
   c.location.hash='#realizado/'+route;
   vm.runInNewContext(source+';startDashboard()',c);
@@ -266,7 +269,12 @@ test('Peso Desvio separa os recortes e soma o impacto abaixo de 38 t uma vez por
    assert.match(html,/Peso Desvio Diário/);
    assert.match(html,/data-change="peso-dia"/);
    assert.doesNotMatch(html,/data-change="peso-inicio"/);
-   assert.match(html,/Grua: <strong>G2 · 2,00 t/);
+   assert.match(html,/Grua · <strong>G3 \(B2\) · 7,00 t/);
+   assert.match(html,/Bloco · <strong>B2 \(M1\) · 7,00 t/);
+   assert.match(html,/Talhão · <strong>T2 \(B2\) · 7,00 t/);
+   assert.match(html,/09\/12 13:30<\/td><td>G3<\/td><td>B2<\/td><td>P1/);
+   assert.match(html,/1º - T2/);
+   assert.doesNotMatch(html,/Blocos sem talhão/);
   }
  }
 });

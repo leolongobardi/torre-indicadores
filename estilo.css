@@ -246,3 +246,14 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 
 .weight-highlights,.weight-rules{margin:6px 0 0;padding-left:20px}
 .weight-rules{font-size:12px;line-height:1.45;color:#42594f}
+
+.weight-compact :is(th,td){font-size:11px;padding:4px;white-space:normal;overflow-wrap:anywhere}
+.weight-mini-title{font-size:12px;margin:8px 0 3px}
+.weight-selector{max-width:310px}
+.weight-plot{display:block;font:11px system-ui;text-anchor:middle;fill:#294f3e}
+.weight-range{position:relative;display:block;min-width:112px;height:24px;background:#f3f7f4;border-radius:4px}
+.weight-range i{position:absolute;display:block}
+.weight-range .target{inset-block:2px;background:#cce9d8}
+.weight-range .extremes{top:11px;height:2px;background:#507261}
+.weight-range .percentiles{top:8px;height:8px;background:#6b9c89;border-radius:3px}
+.weight-range .average{top:4px;height:16px;min-width:2px;background:#1e4537}
