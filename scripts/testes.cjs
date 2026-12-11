@@ -253,7 +253,7 @@ test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>
  const reimport={id:'novo',kind:'realizado',rows:[['2026-12-08','r2','T1','B1',30,'D1','G1']]};
  const source=fs.readFileSync(path.join(root,'painel.js'),'utf8')
   .replace("const weightFilters={dia:'',inicio:'',fim:''};","const weightFilters={dia:'2026-12-09',inicio:'2026-12-07',fim:'2026-12-09'};");
- for(const [route,impact] of [['peso','23,00'],['diario','7,00']]){
+ for(const [route,impact] of [['peso','23,00'],['diario','7,0']]){
   const c=context([entity,reimport]);
   c.location.hash='#realizado/'+route;
   vm.runInNewContext(source+';startDashboard()',c);
@@ -269,11 +269,18 @@ test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>
    assert.match(html,/Peso Desvio Diário/);
    assert.match(html,/data-change="peso-dia"/);
    assert.doesNotMatch(html,/data-change="peso-inicio"/);
-   assert.match(html,/Grua · <strong>G3 \(B2\) · 7,00 t/);
-   assert.match(html,/Bloco · <strong>B2 \(M1\) · 7,00 t/);
-   assert.match(html,/Talhão · <strong>T2 \(B2\) · 7,00 t/);
+   assert.match(html,/Grua · <strong>G3 \(B2\) · 7,0 t/);
+   assert.match(html,/Bloco · <strong>B2 \(M1\) · 7,0 t/);
+   assert.match(html,/Talhão · <strong>T2 \(B2\) · 7,0 t/);
    assert.match(html,/09\/12 13:30<\/td><td>G3<\/td><td>B2<\/td><td>P1/);
    assert.match(html,/1º - T2/);
+   assert.match(html,/Abaixo potencial<\/td><td>1<\/td><td>16,7%/);
+   assert.match(html,/Faixas de peso por empresa[\s\S]*100,0%/);
+   assert.match(html,/Impacto abaixo do peso por empresa/);
+   assert.doesNotMatch(html,/Dia anterior · 08\/12/);
+   const scatter=html.slice(html.indexOf('Dispersão do peso por talhão e grua'),html.indexOf('Regras de cálculo'));
+   assert.match(scatter,/Abaixo.*Ok.*Acima/);
+   assert.doesNotMatch(scatter,/>G3<\/span>/);
    assert.doesNotMatch(html,/Blocos sem talhão/);
   }
  }
