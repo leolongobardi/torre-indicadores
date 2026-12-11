@@ -248,8 +248,12 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .weight-rules{font-size:12px;line-height:1.45;color:#42594f}
 
 .weight-compact :is(th,td){font-size:11px;padding:4px;white-space:normal;overflow-wrap:anywhere}
-.weight-selector{max-width:310px}
-.weight-plot{display:block;font:11px system-ui;text-anchor:middle;fill:#294f3e}
+.weight-plot{display:block;width:100%;height:auto;font:11px system-ui;text-anchor:middle;fill:#294f3e}
+.weight-plot-narrow{display:none}
+@media screen and (max-width:680px){
+ .weight-plot-wide{display:none}
+ .weight-plot-narrow{display:block}
+}
 .weight-range{position:relative;display:block;min-width:112px;height:24px;background:#f3f7f4;border-radius:4px}
 .weight-range i{position:absolute;display:block}
 .weight-range .target{inset-block:2px;background:#cce9d8}

@@ -274,7 +274,10 @@ test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>
    assert.match(html,/Bloco · <strong>B2 \(M1\) · 7,0 t/);
    assert.match(html,/Talhão · <strong>T2 \(B2\) · 7,0 t/);
    assert.match(html,/09\/12 13:30<\/td><td>G3<\/td><td>B2<\/td><td>P1/);
-   assert.match(html,/1º - T2/);
+   assert.match(html,/Até 10 talhões de maior impacto/);
+   assert.match(html,/Até 40 talhões/);
+   assert.doesNotMatch(html,/data-change="peso-talhao"/);
+   assert.ok(html.indexOf('Mesmo talhão, gruas diferentes')<html.indexOf('Maiores desvios padrão por local'));
    assert.match(html,/Abaixo potencial<\/td><td>1<\/td><td>16,7%/);
    assert.match(html,/Faixas de peso por empresa[\s\S]*100,0%/);
    assert.match(html,/Impacto abaixo do peso por empresa/);
