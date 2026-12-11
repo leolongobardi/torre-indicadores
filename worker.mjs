@@ -21,7 +21,7 @@ function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
  if(kind==='tempo')return (r.length===16||(r.length===20&&r.slice(16).every(textCell)))&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
   [1,2,3,4].includes(r[4])&&[6,7].every(i=>r[i]===null||timestamp(r[i]))&&r.slice(8,13).every(numberCell);
- if(kind==='realizado')return (r.length===6||r.length===7&&textCell(r[6])||r.length===10&&r.slice(6,9).every(textCell)&&(r[9]===null||timestamp(r[9])))&&[1,2,3,5].every(i=>textCell(r[i]))&&
+ if(kind==='realizado')return (r.length===6||r.length===7&&textCell(r[6])||(r.length===10||r.length===11&&textCell(r[10]))&&r.slice(6,9).every(textCell)&&(r[9]===null||timestamp(r[9])))&&[1,2,3,5].every(i=>textCell(r[i]))&&
   Boolean(r[2]||r[3])&&Number.isFinite(r[4])&&r[4]>0;
  if(kind==='patio')return r.length===7&&textCell(r[1])&&!!r[1]&&r.slice(2).every(numberCell)&&r.slice(2).some(Number.isFinite);
  if(kind==='loading')return r.length===8&&textCell(r[1])&&!!r[1]&&(r[2]===null||timestamp(r[2]))&&r.slice(3,7).every(numberCell)&&textCell(r[7]);

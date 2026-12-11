@@ -105,7 +105,8 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
   ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']],
   ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']],
-  ['realizado',['2026-12-01','r3','T2','B2',35,'D1','G1','M1','P1','2026-12-01T12:30:00']]
+  ['realizado',['2026-12-01','r3','T2','B2',35,'D1','G1','M1','P1','2026-12-01T12:30:00']],
+  ['realizado',['2026-12-01','r4','T2','B2',35,'D1','G1','M1','P1','2026-12-01T12:30:00','EUC']]
  ]){
   const source=await Fonte.make(kind,'Arquivo novo dezembro.xlsm',[row]);
   const content=gzipSync(JSON.stringify(source.rows)).toString('base64');
@@ -277,6 +278,10 @@ test('Peso Desvio separa o impacto do período da meta diária por talhão',()=>
    assert.match(html,/Abaixo potencial<\/td><td>1<\/td><td>16,7%/);
    assert.match(html,/Faixas de peso por empresa[\s\S]*100,0%/);
    assert.match(html,/Impacto abaixo do peso por empresa/);
+   assert.match(html,/Soma somente as cargas com impacto individual superior a 1 t/);
+   assert.match(html,/Média 7 dias · 2,0/);
+   assert.match(html,/value="patio">Pátio/);
+   assert.match(html,/rotate\(-90\)/);
    assert.doesNotMatch(html,/Dia anterior · 08\/12/);
    const scatter=html.slice(html.indexOf('Dispersão do peso por talhão e grua'),html.indexOf('Regras de cálculo'));
    assert.match(scatter,/Abaixo.*Ok.*Acima/);

@@ -217,7 +217,7 @@ const Fonte=(()=>{
     }
     if(!found){if(kind==='realizado'){
      const names=cells.map(key);
-     const fields=[['dia'],['numero do recebimento'],['talhao'],['bloco'],['volume','peso','peso toneladas','peso t'],['destino'],['grua'],['meso','mesorregiao'],['prefixo'],['data hora peso saida']];
+     const fields=[['dia'],['numero do recebimento'],['talhao'],['bloco'],['volume','peso','peso toneladas','peso t'],['destino'],['grua'],['meso','mesorregiao'],['prefixo'],['data hora peso saida'],['produto']];
      layout=fields.map(aliases=>names.findIndex(n=>aliases.includes(n)));
      found=[0,2,3,4].every(i=>layout[i]>=0);
     }else if(kind==='patio'){
@@ -269,10 +269,10 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='realizado'){
-     const [when,receipt,talhao,bloco,volume,destination,grua,meso,prefix,exit]=layout.map(i=>cells[i]);
+     const [when,receipt,talhao,bloco,volume,destination,grua,meso,prefix,exit,produto]=layout.map(i=>cells[i]);
      const stamp=day(date(when,mac)), weight=num(volume);
      if(stamp&&weight>0&&(has(talhao)||has(bloco))){
-      rows.push([stamp,val(receipt),val(talhao),val(bloco),Math.round(weight*100)/100,val(destination),val(grua),val(meso),val(prefix),date(exit,mac)]);
+      rows.push([stamp,val(receipt),val(talhao),val(bloco),Math.round(weight*100)/100,val(destination),val(grua),val(meso),val(prefix),date(exit,mac),val(produto)]);
      }else skipped++;
      continue;
     }
