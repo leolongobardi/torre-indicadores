@@ -19,6 +19,8 @@ const numberCell = value => value === null || Number.isFinite(value);
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value);
 function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
+ if(kind==='tempo'&&r.length===36)return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
+  r.every((v,i)=>i===3||(i>=11&&i<=31&&(i-11)%3!==2)?v===null||timestamp(v):i>=11&&i!==34?numberCell(v):textCell(v));
  if(kind==='tempo')return (r.length===16||(r.length===20&&r.slice(16).every(textCell)))&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
   [1,2,3,4].includes(r[4])&&[6,7].every(i=>r[i]===null||timestamp(r[i]))&&r.slice(8,13).every(numberCell);
  if(kind==='realizado')return (r.length===6||r.length===7&&textCell(r[6])||(r.length===10||r.length===11&&textCell(r[10]))&&r.slice(6,9).every(textCell)&&(r[9]===null||timestamp(r[9])))&&[1,2,3,5].every(i=>textCell(r[i]))&&
@@ -172,19 +174,24 @@ async function fieldGoal(request,db,drop=false){
  return result.meta.changes?json({revision:revision+1}):fail('Os parâmetros mudaram em outro aparelho. Recarregue a página.',409);
 }
 
-async function truckRegistry(request,db){
- await db.prepare('CREATE TABLE IF NOT EXISTS truck_registry (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, grid TEXT NOT NULL)').run();
+async function truckRegistry(request,db,tempo=false){
+ const name=tempo?'tempo_settings':'truck_registry';
+ await db.prepare(`CREATE TABLE IF NOT EXISTS ${name} (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, grid TEXT NOT NULL)`).run();
  if(request.method==='GET'){
-  const row=await db.prepare('SELECT revision,grid FROM truck_registry WHERE id=1').first();
+  const row=await db.prepare(`SELECT revision,grid FROM ${name} WHERE id=1`).first();
   return json(row?{revision:row.revision,grid:JSON.parse(row.grid)}:{revision:0,grid:[]});
  }
  if(request.method!=='PUT')return fail('Método inválido.',405);
  if(request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(!request.headers.get('Content-Type')?.startsWith('application/json') || Number(request.headers.get('Content-Length')||Infinity)>500000)return fail('Formato inválido.',400);
  const {revision,grid}=await request.json().catch(()=>({}));
- if(!Number.isSafeInteger(revision)||revision<0||!Array.isArray(grid)||grid.length>10000||!grid.every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim())))return fail('Cadastro inválido.',400);
- const stmt=revision===0?db.prepare('INSERT OR IGNORE INTO truck_registry VALUES(1,1,?)').bind(JSON.stringify(grid)):
- db.prepare('UPDATE truck_registry SET grid=?,revision=revision+1 WHERE id=1 AND revision=?').bind(JSON.stringify(grid),revision);
+ const valid=tempo?Array.isArray(grid)&&grid.length===2&&Array.isArray(grid[0])&&grid[0].length===4&&
+  grid[0].every(r=>Array.isArray(r)&&r.length===2&&r.every(numberCell)&&(r[0]==null||r[1]==null||r[0]<=r[1]))&&
+  Array.isArray(grid[1])&&grid[1].length<=5000&&grid[1].every(r=>Array.isArray(r)&&r.length===3&&['Campo','Pátio'].includes(r[1])&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim())):
+  Array.isArray(grid)&&grid.length<=10000&&grid.every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim()));
+ if(!valid||!Number.isSafeInteger(revision)||revision<0)return fail('Cadastro inválido.',400);
+ const stmt=revision===0?db.prepare(`INSERT OR IGNORE INTO ${name} VALUES(1,1,?)`).bind(JSON.stringify(grid)):
+ db.prepare(`UPDATE ${name} SET grid=?,revision=revision+1 WHERE id=1 AND revision=?`).bind(JSON.stringify(grid),revision);
  const result=await stmt.run();
  return result.meta.changes?json({revision:revision+1}):fail('Os parâmetros mudaram em outro aparelho. Recarregue a página.',409);
 }
@@ -249,6 +256,7 @@ async function api(request,env,path){
  if(!env.DB)return fail('Banco de dados do Torre Indicadores indisponível.',503);
  const vaultMatch=path.match(/^\/api\/data\/aderencia\/([a-f0-9]{64})$/);
  if(vaultMatch)return adherenceVault(request,env.DB,vaultMatch[1]);
+ if(path==='/api/data/tempo-config')return truckRegistry(request,env.DB,true);
  if(path==='/api/data/caminhoes')return truckRegistry(request,env.DB);
  if(path==='/api/data/meta-descarga')return fieldGoal(request,env.DB,true);
  if(path==='/api/data/meta-campo')return fieldGoal(request,env.DB);

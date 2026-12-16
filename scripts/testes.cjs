@@ -102,6 +102,7 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  for(const [kind,row] of [
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
+  ['tempo',['2026-12-01','klaze','max','2026-12-01T12:00:00',...Array(32).fill(null)]],
   ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
   ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']],
   ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']],
@@ -116,6 +117,11 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   assert.equal((await mutate('PUT',source.id,{revision,source,content})).status,409);
   assert.equal((await mutate('PUT',source.id,{revision:revision+1,source:{...source,name:'Outro nome.xlsx'},content})).status,409);
  }
+ const grid=[TempoCiclo.limits,[['MA1','Campo','Curta']]];
+ const write=()=>{const body=JSON.stringify({revision:0,grid});return send('/tempo-config',{method:'PUT',body,headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length)}});};
+ assert.equal((await write()).status,200);
+ assert.equal((await write()).status,409);
+ assert.deepEqual(await (await send('/tempo-config')).json(),{revision:1,grid});
  sqlite.close();
 });
 
@@ -345,4 +351,27 @@ test('Aderência Diário dá prioridade a rota.areaDestino, separa pátio e agru
  assert.match(html,/18h–24h/);
  assert.match(html,/Não enviado para MAX<\/h2>[\s\S]*?<th scope="col">Talhão<\/th>/);
  assert.doesNotMatch(html,/Detalhamento de dados inválidos ou obrigatórios|Demais rotas/);
+});
+
+test('Klaze e Maxtrack · limites inclusivos, médias por ID e dia, cobertura e integração sem log',()=>{
+ const make=(id,d,crit,queue,load,tie)=>{
+  const r=Array(36).fill(null);
+  Object.assign(r,{0:d,1:id,2:id+'M',3:d+'T00:00:00',4:'MTE01',5:'P',13:20,16:crit,19:queue,22:load,25:tie,28:15,31:30,33:90,35:100});
+  return r;
+ };
+ const day='2026-12-01';
+ const rows=[make('a',day,120,100,10,4),make('b',day,121,101,50,40),make('c','2026-12-02',5,null,10,5)];
+ const calc=(filters,method='model2')=>TempoCiclo.summarize(TempoCiclo.trips(TempoCiclo.expand(rows,TempoCiclo.limits,new Map(),filters),{},()=>''),[],method);
+ const base={critical:'off',trim:'on'};
+ assert.equal(calc(base).steps[1],(80+40+15)/2);
+ assert.equal(calc({...base,critical:'on'}).steps[1],(120+80+40+20)/2);
+ assert.equal(calc(base,'trip').steps[1],(110+90+15)/3);
+ assert.equal(calc(base).kmDelta,10);
+ assert.equal(calc(base).complete,3);
+ assert.equal(calc({...base,trim:'off'}).steps[1],(130.5+22+15)/2);
+ const report=TempoCiclo.integration([[day,'a',,,,,,,null,'Campo','Longa','other'],[day,'b',,,,,,,null,'Campo','Longa',null]],[[day,'b','true']]);
+ assert.deepEqual(report.integrated,[[day,'a']]);
+ assert.deepEqual(report.daily,[[day,[1,1,0]]]);
+ assert.deepEqual(TempoCiclo.classify([,,,, 'MA02'],new Map()),['Pátio','Longa']);
+ assert.deepEqual(TempoCiclo.classify(rows[0],new Map([['MTE01',['Pátio','Curta']]])),['Pátio','Curta']);
 });

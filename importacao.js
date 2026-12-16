@@ -246,6 +246,15 @@ const Fonte=(()=>{
      found=kind==='max-integracao'?validLogColumns(layout):layout.slice(0,2).every(i=>i>=0);
     }else if(kind==='tempo'){
      const names=cells.map(key);
+     if(names.includes('id klaze')&&names.includes('id maxtrack')){
+      const fields=['id klaze','id maxtrack','inicio viagem klaze','grua programada klaze','prefixo klaze','prefixo maxtrack','bloco','meso','talhao','progresso viagem klaze',
+       ...['t1 trajeto vazio','t2 1 fila critica','t2 2 fila','t2 3 carregamento','t2 4 amarracao de carga','t3 trajeto carregado','t4 tempo de patio'].flatMap(stage=>['inicio','fim','tempo decorrido'].map(k=>stage+' '+k+' maxtrack')),
+       'tempo estimado de ciclo','dmt total','grua maxtrack','distancia total km maxtrack'];
+      layout=fields.map(k=>names.indexOf(k));
+      if(layout.includes(-1))throw Error('Colunas ausentes no extrato Klaze: '+fields.filter((_,i)=>layout[i]<0).join(', '));
+      found=true;
+      continue;
+     }
      layout=tempoHeader.map(k=>names.indexOf(k));
      const legacyGrua=layout[2];
      const maxGrua=names.indexOf('grua maxtrack');
@@ -293,6 +302,12 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
+     if(layout.length===35){
+      const values=layout.map((col,i)=>i===2||(i>=10&&i<=30&&(i-10)%3!==2)?date(cells[col],mac):
+       i>=10&&i!==33?num(cells[col]):val(cells[col]));
+      if(values[0]&&values[2])rows.push([day(values[2]),...values]);else skipped++;
+      continue;
+     }
      const [when,id,grua,prefix,stage,operation,start,end,minutes,target,estimate,km,expected,outlier,idFlag,queue,plannedGrua,...dimensions]=layout.map(i=>cells[i]);
      const stamp=date(when,mac),step=num(stage);
      if(stamp&&[1,2,3,4].includes(step)&&val(operation)){

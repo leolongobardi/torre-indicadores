@@ -19,7 +19,52 @@ const TempoCiclo=(()=>{
   }
   return result;
  }
+ const limits=[[null,120],[null,100],[10,50],[5,40]];
+ const stages=['Trajeto vazio','Fila crítica de carga','Fila de carga','Carregamento','Amarração de carga','Trajeto carregado','Tempo de pátio'];
+ function classify(row,mapping){
+  const crane=row[4]||row[34]||'Sem grua';
+  return mapping.get(crane)??[/^MA/i.test(crane)?'Pátio':'Campo','Longa'];
+ }
+ function expand(data,settings,mapping,filters={}){
+  const events=[];
+  for(const r of data){
+   if(!r[2])continue;
+   const [type,modal]=classify(r,mapping);
+   if((filters.type&&filters.type!==type)||(filters.modal&&filters.modal!==modal))continue;
+   let first=true;
+   for(let j=0;j<7;j++){
+    const i=11+j*3;
+    let value=r[i+2];
+    if(value==null&&!r[i]&&!r[i+1])continue;
+    const step=[1,2,2,2,2,3,4][j];
+    if(step===2){
+     const [min,max]=settings[j-1];
+     if((j===1&&filters.critical==='off')||(filters.trim==='on'&&
+      ((min!=null&&value<min)||(max!=null&&value>max))))value=null;
+    }
+    const event=[r[0],r[1],r[34]||r[4],r[6]||r[5],step,stages[j],r[i],r[i+1],value,null,r[32],first?r[35]:null,r[33],null,'Com ID',null,modal,r[8],r[7],null];
+    event.raw=r;event.sourceMinutes=r[i+2];
+    events.push(event);
+    first=false;
+   }
+  }
+  return events;
+ }
+ function parts(rows){
+  return stages.slice(1,5).map(name=>sum(rows.filter(r=>r[5]===name).map(r=>r[8])));
+ }
+ function modelParts(items){
+  const crit=average(items.map(a=>a[0]));
+  const combined=items.filter(a=>(a[1]??0)+(a[2]??0)>0);
+  const amarr=average(items.map(a=>a[3]));
+  return [crit,...[1,2].map(i=>average(combined.map(a=>a[i]??0))),amarr];
+ }
+ function model2(trips){
+  return average([...group(trips,t=>t.day).values()].map(list=>sum(modelParts(list.map(t=>parts(t.rows))))));
+ }
  function records(sources){
+  const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length===36);
+  if(wide.length)return [...new Map(wide.flatMap(s=>s.rows.map(r=>[r[1].toLowerCase(),r]))).values()];
   const unique=new Map();
   for(const source of sources.filter(s=>s.kind==='tempo')){
    source.rows.forEach((row,index)=>{
@@ -61,7 +106,7 @@ const TempoCiclo=(()=>{
    const estimate=maximum(ordered.map(r=>r[10]).filter(v=>v>0));
    const km=sum(ordered.map(r=>r[11]));
    const expected=maximum(ordered.map(r=>r[12]));
-   const kmComparable=stages[0].length&&stages[2].length&&[...stages[0],...stages[2]].every(r=>Number.isFinite(r[11]));
+   const kmComparable=ordered[0].raw?km!=null:stages[0].length&&stages[2].length&&[...stages[0],...stages[2]].every(r=>Number.isFinite(r[11]));
    result.push({day,id,grua,prefix,operator,missing,time,targets,cycle,estimate,km,expected,
     kmDelta:kmComparable&&Number.isFinite(expected)?km-expected:null,rows:ordered});
   }
@@ -85,10 +130,20 @@ const TempoCiclo=(()=>{
   const processSteps=steps.map(step=>sum(processes.filter(p=>p.step===step).map(p=>p.mean)));
   const processCycle=processSteps.every(Number.isFinite)?add(processSteps):null;
   const tripCycle=average(identified.map(t=>t.cycle));
+  const means=steps.map((_,i)=>average(identified.map(t=>t.time[i])));
+  let cycle=tripCycle;
+  if(method==='model2'){
+   means[1]=model2(identified);
+   const complete=identified.filter(t=>t.cycle!=null);
+   cycle=average([...group(complete,t=>t.day).values()].map(list=>{
+    const field=model2(list);
+    return field==null?null:average(list.map(t=>t.time[0]+t.time[2]+t.time[3]))+field;
+   }));
+  }
   return {selected,ids:all.filter(t=>t.id).length,complete:all.filter(t=>t.id&&!t.missing.length).length,selectedIds:identified.length,
-   noId:selected.length-identified.length,steps:method==='process'?processSteps:steps.map((_,i)=>average(identified.map(t=>t.time[i]))),
-   cycle:method==='process'?processCycle:tripCycle,estimate:average(identified.map(t=>t.estimate)),
-   cycleDelta:method==='process'?null:average(identified.map(t=>t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null)),
+   noId:selected.length-identified.length,steps:method==='process'?processSteps:means,
+   cycle:method==='process'?processCycle:cycle,estimate:average(identified.map(t=>t.estimate)),
+   cycleDelta:method==='model2'?cycle!=null&&identified.some(t=>t.cycle!=null&&t.estimate!=null)?cycle-average(identified.filter(t=>t.cycle!=null).map(t=>t.estimate)):null:method==='process'?null:average(identified.map(t=>t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null)),
    km:average(identified.map(t=>t.km)),expected:average(identified.map(t=>t.expected)),kmDelta:average(identified.map(t=>t.kmDelta)),
    kmCount:identified.filter(t=>t.kmDelta!=null).length,processes};
  }
@@ -132,7 +187,7 @@ const TempoCiclo=(()=>{
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
  const integrationId=id=>String(id??'').trim().toLowerCase();
- const unsentYard=trip=>/^MA/i.test(String(trip[4]??'').trim());
+ const unsentYard=trip=>trip[9]?trip[9]==='Pátio':/^MA/i.test(String(trip[4]??'').trim());
  function integration(klaze,max,collect,dailyOnly=false){
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
   const attempts=new Map();
@@ -172,7 +227,7 @@ const TempoCiclo=(()=>{
    seen.add(key);
    const row=daily.get(day)??counts();
    const attempt=attempts.get(key);
-   const status=!attempt?(dailyOnly&&unsentYard(trip)?3:2):!attempt.routeError&&isSuccess(attempt.success)?0:1;
+   const status=trip.length>=12?(trip[11]?0:attempt?1:dailyOnly&&unsentYard(trip)?3:2):!attempt?(dailyOnly&&unsentYard(trip)?3:2):!attempt.routeError&&isSuccess(attempt.success)?0:1;
    row[status]++;
    daily.set(day,row);
    const clock=start?.slice(11,13);
@@ -183,8 +238,8 @@ const TempoCiclo=(()=>{
    hourly.set(slot,hour);
    if(status===0)integrated.push([day,key]);
    if(status>=2)unsent.push(trip);
-   const reason=status===3?'Não enviado para MAX - Pátio':status===2?'Não enviado para MAX':attempt.routeError?
-    'Dados inválidos ou obrigatórios':status===1?cause(attempt.message):null;
+   const reason=status===0?null:trip.length>=12&&status>=2?'Sem ID Maxtrack e sem log':status===3?'Não enviado para MAX - Pátio':status===2?'Não enviado para MAX':attempt.routeError?
+    'Dados inválidos ou obrigatórios':status===1?(trip.length>=12&&isSuccess(attempt.success)?'Sem ID Maxtrack após envio':cause(attempt.message)):null;
    const detail=reason==='Dados inválidos ou obrigatórios'?invalidReason(attempt.routeError?attempt.logMessage:attempt.message):null;
    if(collect)collect(trip,status,reason,attempt,detail,slot);
    if(status){
@@ -219,6 +274,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;
