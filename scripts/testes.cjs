@@ -103,6 +103,7 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
   ['tempo',['2026-12-01','klaze','max','2026-12-01T12:00:00',...Array(32).fill(null)]],
+  ['tempo',['2026-12-01','klaze','max','2026-12-01T12:00:00',...Array(32).fill(null),'CF01']],
   ['tempo',['2026-12-01','viagem','G','P',2,'Carregamento',null,null,10,20,40,0,30,'Não','Com ID','Sem Fila Crítica']],
   ['realizado',['2026-12-01',null,'T1','B1',38.51,'D1']],
   ['realizado',['2026-12-01','r2','T2','B2',35,'D1','G1']],
@@ -374,4 +375,30 @@ test('Klaze e Maxtrack · limites inclusivos, médias por ID e dia, cobertura e 
  assert.deepEqual(report.daily,[[day,[1,1,0]]]);
  assert.deepEqual(TempoCiclo.classify([,,,, 'MA02'],new Map()),['Pátio','Longa']);
  assert.deepEqual(TempoCiclo.classify(rows[0],new Map([['MTE01',['Pátio','Curta']]])),['Pátio','Curta']);
+});
+
+test('Carregamento Diário separa contratações, integração e validade e prioriza Grua Klabin',()=>{
+ const make=(id,linked,minutes)=>{
+  const r=Array(37).fill(null);
+  Object.assign(r,{0:'2026-12-15',1:id,2:linked?id:null,3:'2026-12-15T01:00:00',4:'MA10',34:'GR99',36:'CF01'});
+  if(minutes!=null)Object.assign(r,{20:'2026-12-15T05:00:00',21:'2026-12-15T05:20:00',22:minutes});
+  return r;
+ };
+ const rows=[make('a',true,20),make('b',true,55),make('c',true,null),make('d',false,null)];
+ rows[1][36]=null;
+ assert.equal(TempoCiclo.craneFor(rows[1]),'MA10');
+ assert.equal(TempoCiclo.expand(rows,TempoCiclo.limits,new Map())[0][2],'CF01');
+ const page=(list)=>{
+  const c=context([{kind:'tempo',rows:list}]);
+  c.location.hash='#tempo/carga';
+  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+  return c.document.main.innerHTML;
+ };
+ const html=page(rows);
+ assert.match(html,/Nº de registros<\/span><strong>4<\/strong>/);
+ assert.match(html,/integrados<\/span><strong>3<\/strong><small>Aderência da integração · 75%/);
+ assert.match(html,/excluídos<\/span><strong>2<\/strong>/);
+ assert.match(html,/válidos<\/span><strong>1<\/strong><small>Aderência total · 25%/);
+ assert.match(page([rows[3]]),/integrados<\/span><strong>0<\/strong>/);
+ assert.match(html,/CF01/);
 });

@@ -252,6 +252,7 @@ const Fonte=(()=>{
        'tempo estimado de ciclo','dmt total','grua maxtrack','distancia total km maxtrack'];
       layout=fields.map(k=>names.indexOf(k));
       if(layout.includes(-1))throw Error('Colunas ausentes no extrato Klaze: '+fields.filter((_,i)=>layout[i]<0).join(', '));
+      if(names.includes('grua klabin'))layout.push(names.indexOf('grua klabin'));
       found=true;
       continue;
      }
@@ -302,9 +303,9 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
-     if(layout.length===35){
+     if(layout.length===35||layout.length===36){
       const values=layout.map((col,i)=>i===2||(i>=10&&i<=30&&(i-10)%3!==2)?date(cells[col],mac):
-       i>=10&&i!==33?num(cells[col]):val(cells[col]));
+       i>=10&&i!==33&&i!==35?num(cells[col]):val(cells[col]));
       if(values[0]&&values[2])rows.push([day(values[2]),...values]);else skipped++;
       continue;
      }

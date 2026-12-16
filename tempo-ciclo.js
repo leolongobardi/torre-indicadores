@@ -21,16 +21,20 @@ const TempoCiclo=(()=>{
  }
  const limits=[[null,120],[null,100],[10,50],[5,40]];
  const stages=['Trajeto vazio','Fila crítica de carga','Fila de carga','Carregamento','Amarração de carga','Trajeto carregado','Tempo de pátio'];
+ const craneFor=row=>row[36]||row[4]||'Sem grua';
  function classify(row,mapping){
-  const crane=row[4]||row[34]||'Sem grua';
+  const crane=craneFor(row);
   return mapping.get(crane)??[/^MA/i.test(crane)?'Pátio':'Campo','Longa'];
+ }
+ function matches(row,mapping,filters){
+  const [type,modal]=classify(row,mapping);
+  return (!filters.type||filters.type===type)&&(!filters.modal||filters.modal===modal);
  }
  function expand(data,settings,mapping,filters={}){
   const events=[];
   for(const r of data){
-   if(!r[2])continue;
-   const [type,modal]=classify(r,mapping);
-   if((filters.type&&filters.type!==type)||(filters.modal&&filters.modal!==modal))continue;
+   if(!r[2]||!matches(r,mapping,filters))continue;
+   const [,modal]=classify(r,mapping);
    let first=true;
    for(let j=0;j<7;j++){
     const i=11+j*3;
@@ -42,7 +46,7 @@ const TempoCiclo=(()=>{
      if((j===1&&filters.critical==='off')||(filters.trim==='on'&&
       ((min!=null&&value<min)||(max!=null&&value>max))))value=null;
     }
-    const event=[r[0],r[1],r[34]||r[4],r[6]||r[5],step,stages[j],r[i],r[i+1],value,null,r[32],first?r[35]:null,r[33],null,'Com ID',null,modal,r[8],r[7],null];
+    const event=[r[0],r[1],craneFor(r),r[6]||r[5],step,stages[j],r[i],r[i+1],value,null,r[32],first?r[35]:null,r[33],null,'Com ID',null,modal,r[8],r[7],null];
     event.raw=r;event.sourceMinutes=r[i+2];
     events.push(event);
     first=false;
@@ -63,7 +67,7 @@ const TempoCiclo=(()=>{
   return average([...group(trips,t=>t.day).values()].map(list=>sum(modelParts(list.map(t=>parts(t.rows))))));
  }
  function records(sources){
-  const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length===36);
+  const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length>=36);
   if(wide.length)return [...new Map(wide.flatMap(s=>s.rows.map(r=>[r[1].toLowerCase(),r]))).values()];
   const unique=new Map();
   for(const source of sources.filter(s=>s.kind==='tempo')){
@@ -274,6 +278,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

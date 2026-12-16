@@ -266,3 +266,6 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .weight-hour-0{background:#f8dedf;color:#782e39}
 .weight-hour-1{background:#d9eee4;color:#205840}
 .weight-hour-2{background:#f6e5d5;color:#75451f}
+.daily-load .kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media screen and (max-width:1250px),print{.daily-load .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media screen and (max-width:620px){.daily-load .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}

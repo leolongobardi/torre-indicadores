@@ -19,8 +19,8 @@ const numberCell = value => value === null || Number.isFinite(value);
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value);
 function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
- if(kind==='tempo'&&r.length===36)return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
-  r.every((v,i)=>i===3||(i>=11&&i<=31&&(i-11)%3!==2)?v===null||timestamp(v):i>=11&&i!==34?numberCell(v):textCell(v));
+ if(kind==='tempo'&&[36,37].includes(r.length))return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
+  r.every((v,i)=>i===3||(i>=11&&i<=31&&(i-11)%3!==2)?v===null||timestamp(v):i>=11&&i!==34&&i!==36?numberCell(v):textCell(v));
  if(kind==='tempo')return (r.length===16||(r.length===20&&r.slice(16).every(textCell)))&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
   [1,2,3,4].includes(r[4])&&[6,7].every(i=>r[i]===null||timestamp(r[i]))&&r.slice(8,13).every(numberCell);
  if(kind==='realizado')return (r.length===6||r.length===7&&textCell(r[6])||(r.length===10||r.length===11&&textCell(r[10]))&&r.slice(6,9).every(textCell)&&(r[9]===null||timestamp(r[9])))&&[1,2,3,5].every(i=>textCell(r[i]))&&
