@@ -1108,7 +1108,8 @@ const tempoRoute=()=>location.hash.split('/')[1]||'diario';
 const tempoSteps=['T1 Vazio','T2 Campo total','T3 Movimento carregado','T4 Pátio'];
 const dateBr=d=>d.split('-').reverse().join('/');
 const adherenceFiles={};
-const scheduleStorage='torre.agendamento.v1';
+const privateSuffix=typeof Portal==='undefined'||['owner','local'].includes(Portal.key())?'':'.'+Portal.key();
+const scheduleStorage='torre.agendamento.v1'+privateSuffix;
 let scheduleRows=[];
 try{
  const saved=JSON.parse(localStorage.getItem(scheduleStorage)||'[]');
@@ -1317,7 +1318,7 @@ function scheduleReport(dailyOnly=false){
 const syncKinds=['klaze-integracao','max-integracao'];
 const adherenceRoutes=['aderencia','aderenciaDia'];
 let adherenceCode='',adherenceRevision=0,adherenceFeedback='',adherenceBusy=false,adherenceCatalog=[],adherenceAutoload=false;
-try{adherenceCode=localStorage.getItem('torre.aderencia.codigo.v1')??'';}catch{}
+try{adherenceCode=localStorage.getItem('torre.aderencia.codigo.v1'+privateSuffix)??'';}catch{}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 async function adherenceKeys(code){
  if(!/^[a-f0-9]{64}$/i.test(code))throw Error('Cole o código de 64 caracteres da sincronização.');
@@ -1357,7 +1358,7 @@ async function saveSyncedAdherence(code,sources){
 function rememberAdherenceCode(code){
  adherenceCode=code;
  adherenceAutoload=true;
- try{localStorage.setItem('torre.aderencia.codigo.v1',code);}catch{}
+ try{localStorage.setItem('torre.aderencia.codigo.v1'+privateSuffix,code);}catch{}
 }
 async function openAdherenceCatalog(code){
  const {sources,revision}=await readSyncedAdherence(code);
@@ -2403,6 +2404,7 @@ function exportReportHtml(){
 
 function render(focusSearch=false,caret=null){
  charts=[];
+ if(typeof Portal!=='undefined'&&Portal.route())return;
  const mode=nav();
  if(mode==='tempo'&&[...adherenceRoutes,'importacao'].includes(tempoRoute())&&adherenceCode&&!adherenceAutoload){
   adherenceAutoload=true;
@@ -2424,6 +2426,7 @@ function render(focusSearch=false,caret=null){
  main.innerHTML=report.replace('</header>',
   '<div class="report-actions"><button class="print-button" data-print-report="1">Imprimir</button><button class="print-button" data-export-html="1">Gerar HTML</button><button type="button" class="print-button" data-export-base="1">Gerar base de dados</button><span role="status" data-base-status></span></div></header>')+
   '<span class="print-tab">'+text(activeTab?.[1]||'')+'</span>';
+ if(typeof Portal!=='undefined')Portal.filter();
  if(focusSearch){
   const input=main.querySelector('[data-search]');
   if(input){input.focus();if(caret!=null)input.setSelectionRange(caret,caret);}
@@ -2442,6 +2445,7 @@ main.addEventListener('click',e=>{
  if(d.saveTempo!=null){saveTempo(target);return;}
  if(d.tempoReset!=null){Object.assign(tempoOptions,{type:'',modal:'',trim:'off',critical:'on'});tempoFilters={required:[],method:'trip'};state.page=1;render();return;}
  if(d.printReport){window.print();return;}
+ if((d.exportHtml||d.exportBase||d.export)&&typeof Portal!=='undefined'&&!Portal.can(Portal.mod(location.hash),'export'))return;
  if(d.exportHtml){exportReportHtml();return;}
  if(d.exportBase){exportReportBase(target);return;}
  if(d.goal){saveGoal(target);return;}
@@ -2465,7 +2469,7 @@ main.addEventListener('click',e=>{
   const to='#'+menu+(d.tab==='importacao'?'/importacao':'');
   if(location.hash!==to)history.replaceState(null,'',to);
   state[menu==='ciclo'?'cycleTab':'fuelTab']=d.tab;
-  resetList();render();main.querySelector('[data-tab="'+d.tab+'"]').focus();
+  resetList();render();main.querySelector('[data-tab="'+d.tab+'"]')?.focus();
  }else if(d.page){
   state.page=+d.page;render();
  }else if(d.sort){
@@ -2574,22 +2578,22 @@ window.addEventListener('hashchange',()=>{
  state[key]=nav()==='ciclo'?cycleRoute():location.hash.endsWith('/importacao')?'importacao':'visao';
  resetList();render();window.scrollTo({top:0});
 },opt);
-if(typeof fetch==='function'&&location.protocol!=='file:')fetch('/api/data/tempo-config',{cache:'no-store',signal:controller.signal}).then(async r=>{
+if(typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('tempo'))fetch('/api/data/tempo-config',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)throw Error();
  const {revision,grid}=await r.json();
  if(grid.length){rules=grid[0];mapping=new Map(grid[1].map(([c,...pair])=>[c,pair]));}
  configVersion=revision;configMessage='Revisão '+revision;
  if(nav()==='tempo')render();
 }).catch(()=>{configMessage='Parâmetros indisponíveis. Usando limites iniciais.';if(nav()==='tempo')render();});
-if(typeof fetch==='function' && location.protocol!=='file:')fetch('/api/data/meta-campo',{cache:'no-store',signal:controller.signal}).then(async r=>{
+if(typeof fetch==='function' && location.protocol!=='file:'&&(Portal.can('tempo')||Portal.can('cycle')))fetch('/api/data/meta-campo',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)return;
  const parameter=await r.json();goal=parameter.grid;goalRevision=parameter.revision;if(nav()==='ciclo')render();
 }).catch(()=>{});
-if(typeof fetch==='function' && location.protocol!=='file:')fetch('/api/data/meta-descarga',{cache:'no-store',signal:controller.signal}).then(async r=>{
+if(typeof fetch==='function' && location.protocol!=='file:'&&(Portal.can('tempo')||Portal.can('cycle')))fetch('/api/data/meta-descarga',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)return;
  const parameter=await r.json();dropGoal=parameter.grid;dropRevision=parameter.revision;if(nav()==='ciclo')render();
 }).catch(()=>{});
-if(typeof fetch==='function'&&location.protocol!=='file:')fetch('/api/data/caminhoes',{cache:'no-store',signal:controller.signal}).then(async r=>{
+if(typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('trucks'))fetch('/api/data/caminhoes',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)throw Error('Cadastro indisponível.');
  fleet=await r.json();
  if(nav()==='cadastro'||nav()==='tempo'||nav()==='ciclo'&&state.cycleTab==='visao')render();

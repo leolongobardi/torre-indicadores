@@ -269,3 +269,31 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .daily-load .kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
 @media screen and (max-width:1250px),print{.daily-load .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media screen and (max-width:620px){.daily-load .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+[hidden]{display:none!important}
+.locked .rail{display:none}
+.locked .layout{display:grid;grid-template-columns:1fr;background:linear-gradient(125deg,#102f27,#185445)}
+.locked main{max-width:512px;margin:auto;padding:20px;color:#ecfff4}
+.login-box{background:#fff;color:var(--ink);padding:clamp(22px,5vw,42px);border-radius:21px;box-shadow:0 20px 60px #00160e42}
+.acc-logo{display:flex;align-items:center;gap:12px;font-size:18px;letter-spacing:-.4px;font-weight:750;margin-bottom:26px}
+.login-box h1,.acc-page h1{font-size:30px;margin-bottom:5px}
+.acc-form{display:grid;gap:15px;margin-top:22px;max-width:440px}
+.acc-form label{display:grid;gap:6px;font-size:14px;font-weight:650}
+.acc-form input,.invite{box-sizing:border-box;min-width:0;width:100%;padding:12px;border:1px solid #bdd0c7;border-radius:8px;font-size:16px;color:var(--ink)}
+.acc-form button,.acc-page .primary,[data-account=new]{padding:12px 17px;background:#076345;color:#fff;border:none;border-radius:9px;font-weight:650}
+.acc-msg{color:#97441b;font-weight:600;margin:10px 0;overflow-wrap:anywhere}
+.acc-msg:empty{display:none}
+#switch-login{padding:12px 0 0;border:none;background:none;color:#096d4b;font-size:14px;font-weight:650}
+.rail-foot{display:grid;gap:7px;padding-top:17px}
+.rail-foot a{font-size:14px;color:#e0f8e9;text-decoration:none;font-weight:650}
+.rail-foot button{justify-self:start;background:none;color:#d1eadb;border:1px solid #668976;border-radius:6px;padding:4px 12px}
+.acc-page .panel{margin-top:18px}
+.acc-page td,.acc-page th{text-align:left;padding:12px 10px}
+.acc-page td:last-child{white-space:normal}
+.acc-page button:not(.primary):not([data-account=new]){font-size:13px;margin:2px}
+.access-matrix td:not(:first-child),.access-matrix th:not(:first-child){text-align:center}
+.access-matrix input{accent-color:#09694a;width:17px;height:17px;vertical-align:middle}
+.access-matrix summary{color:#076345;cursor:pointer;font-size:12px}
+.access-matrix label{display:block;padding:2px 0}
+.acc-page .filters{margin:18px 0 8px}
+.account-state{padding:4px 8px;border-radius:6px;background:#e5f3ed;font-weight:650}
+@media print{.acc-page,.login-box{display:none}}

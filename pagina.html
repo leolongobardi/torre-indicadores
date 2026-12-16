@@ -7,7 +7,7 @@
 <title>Torre Indicadores · Logística florestal</title>
 <style>/*STYLE*/</style>
 </head>
-<body>
+<body class="locked">
 <div class="layout">
  <aside class="rail">
   <button type="button" class="rail-toggle" aria-label="Minimizar menu" aria-expanded="true" onclick="const reduced=this.closest('.layout').classList.toggle('rail-minimized');this.setAttribute('aria-expanded',!reduced);this.setAttribute('aria-label',reduced?'Expandir menu':'Minimizar menu');this.textContent=reduced?'»':'«'">«</button>
@@ -28,6 +28,7 @@
 <script>/*TEMPO*/</script>
 <script>/*EXPORT*/</script>
 <script>/*SCRIPT*/</script>
-<script>iniciarPainel();</script>
+<script>/*ACCESS*/</script>
+<script>Portal.boot();</script>
 </body>
 </html>

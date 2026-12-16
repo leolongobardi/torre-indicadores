@@ -73,7 +73,7 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   async first(){return this.run().results[0]??null;}
   run(){
    const s=sqlite.prepare(this.query);
-   if(this.query.startsWith('SELECT'))return {results:s.all(...this.args),meta:{changes:0}};
+   if(this.query.startsWith('SELECT')||this.query.includes(' RETURNING '))return {results:s.all(...this.args),meta:{changes:0}};
    return {results:[],meta:s.run(...this.args)};
   }
  }
@@ -83,14 +83,54 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   catch(e){sqlite.exec('ROLLBACK');throw e;}
  }};
  const worker=(await import('../worker.mjs')).default;
- const send=(suffix='',opts={})=>worker.fetch(new Request('https://torre.example/api/data'+suffix,{...opts}),{DB});
+ const raw=(suffix='',opts={})=>worker.fetch(new Request('https://torre.example/api/data'+suffix,opts),{DB});
+ assert.equal((await raw()).status,401);
+ const post=(action,fields,token='')=>{
+  const body=JSON.stringify(fields);
+  return raw('/access/'+action,{method:'POST',headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length),Cookie:token},body});
+ };
+ const ticket=res=>res.headers.get('Set-Cookie').split(';')[0];
+ const key='f'.repeat(64),email='admin@example.org';
+ const invite='c'.repeat(64);
+ const hash=require('node:crypto').createHash('sha256').update(invite).digest('hex');
+ sqlite.prepare("INSERT INTO portal_users(id,email,name,role,rights,invite,deadline) VALUES('owner',?,'Admin','admin','{}',?,?)").run(email,hash,Date.now()+60000);
+ assert.equal((await post('activate',{email,key,code:'wrong'})).status,401);
+ const activated=await post('activate',{email,key,code:invite});
+ assert.equal(activated.status,200);
+ const token=ticket(activated);
+ assert.equal((await post('activate',{email,key,code:invite})).status,401);
+ const send=(suffix='',opts={})=>raw(suffix,{...opts,headers:{Origin:'https://torre.example',Cookie:token,...opts.headers}});
+ const viewer={name:'Leitor',email:'viewer@example.org',role:'viewer',rights:{fuel:['view']}};
+ const entry=await post('create',viewer,token);
+ assert.equal(entry.status,200);
+ const code=(await entry.json()).code;
+ const signed=await post('activate',{email:viewer.email,key,code});
+ assert.equal(signed.status,200);
+ const limited=ticket(signed);
+ const read=path=>raw(path,{headers:{Cookie:limited}});
+ const subset=await (await read('')).json();
+ assert.equal(subset.sources.length,2);
+ assert.equal((await read('/'+'c'.repeat(64))).status,403);
+ assert.equal((await read('/'+'a'.repeat(64))).status,200);
+ assert.equal((await read('/access/users')).status,403);
+ assert.equal((await post('create',viewer,limited)).status,403);
+ assert.equal((await read('/tempo-config')).status,403);
+ assert.equal((await raw('/'+'a'.repeat(64),{method:'DELETE',headers:{Cookie:limited,Origin:'https://torre.example'}})).status,403);
+ const account=(await signed.json()).user;
+ assert.equal((await post('block',account,token)).status,200);
+ assert.equal((await read('')).status,401);
+ assert.equal((await post('login',{email:viewer.email,key})).status,401);
+ assert.equal((await post('unblock',account,token)).status,409);
+ assert.equal((await post('unblock',{...account,revision:account.revision+1},token)).status,200);
+ assert.equal((await post('login',{email:viewer.email,key})).status,200);
+ assert.equal((await post('delete',{id:'owner',revision:1},token)).status,403);
  const catalog=await (await send()).json();
  assert.equal(catalog.sources.length,3);
  const seed=catalog.sources[0];
  const stored=await (await send('/'+seed.id)).json();
  assert.equal(stored.content,workerSeeds[0].content);
  const mutate=(method,id,body)=>send('/'+id,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- assert.equal((await mutate('DELETE',seed.id,{revision:1})).status,403);
+ assert.equal((await raw('/'+seed.id,{method:'DELETE',headers:{Cookie:token}})).status,403);
  const visibility=(suffix,method,revision)=>send('/'+seed.id+suffix,{method,headers:{Origin:'https://torre.example','Content-Type':'application/json'},body:JSON.stringify({revision})});
  assert.equal((await visibility('','DELETE',1)).status,200);
  const archived=await (await send()).json();

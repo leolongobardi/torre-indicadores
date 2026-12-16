@@ -1,3 +1,4 @@
+import {authorize,allowed,denied,audit} from './auth.mjs';
 const maxBody=11_000_000;
 const idPattern=/^[a-f0-9]{64}$/;
 const calendar=/^\d{4}-\d{2}-\d{2}$/;
@@ -69,7 +70,7 @@ async function validReport(content,source,id) {
  }
  return count===source.count && (hasId || ['tempo','realizado'].includes(source.kind)) && start===source.start && end===source.end;
 }
-async function update(request,db,id){
+async function update(request,db,id,user){
  const origin=request.headers.get('Origin');
  if(origin&&origin!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(!request.headers.get('Content-Type')?.startsWith('application/json'))return fail('Formato esperado: JSON.',415);
@@ -91,6 +92,7 @@ async function update(request,db,id){
  try{body=JSON.parse(encoded);}catch{return fail('JSON inválido.',400);}
  if(!Number.isSafeInteger(body?.revision)||body.revision<0)return fail('Revisão inválida.',400);
  const {revision,source,content}=body;
+ if(!allowed(user,source?.kind,'import'))return denied();
  if(!goodMeta(source,id)||typeof content!=='string'||!content.length||content.length%4||!/^H4sI[A-Za-z0-9+/]+={0,2}$/.test(content)){
   return fail('Dados da base inválidos.',400);
  }
@@ -134,6 +136,7 @@ async function update(request,db,id){
   if(await db.prepare('SELECT id FROM sources WHERE id = ?').bind(id).first())return fail('Esta base já foi importada.',409);
   return fail('Limite de importações diárias ou de armazenamento atingido.',429);
  }
+ await audit(db,user,'Importação',source.name);
  return json({revision:revision+1},201);
 }
 
@@ -251,8 +254,15 @@ async function adherenceVault(request,db,id){
  const result=await statement.run();
  return result.meta.changes?json({revision:version+1}):fail('A base mudou em outro aparelho ou o limite de novos códigos foi atingido.',409);
 }
-async function api(request,env,path){
- if(path==='/api/data/versao' && request.method==='GET')return json({importacaoPublica:true,formatos:['xlsx','xlsm'],validacao:'estrutura'});
+const typedHeaders=headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' WHEN id IN (SELECT id FROM realizado_sources) THEN 'realizado' ELSE kind END AS kind,");
+async function api(request,env,path,user){
+ const write=request.method!=='GET';
+ const scope=new Map([['tempo-config','tempo'],['meta-campo','cycle'],['meta-descarga','cycle'],['capacidade','fuel'],['caminhoes','trucks'],['aderencia','tempo']]).get(path.split('/')[3]);
+ if(scope){
+  const permission=path.includes('/aderencia/')?'import':scope==='trucks'?'import':'edit';
+  if(!allowed(user,scope,write?permission:'view')&&!(!write&&path.startsWith('/api/data/meta-')&&allowed(user,'tempo')))return denied();
+ }
+ if(path==='/api/data/versao' && request.method==='GET')return json({importacaoPublica:false,formatos:['xlsx','xlsm'],validacao:'estrutura'});
  if(!env.DB)return fail('Banco de dados do Torre Indicadores indisponível.',503);
  const vaultMatch=path.match(/^\/api\/data\/aderencia\/([a-f0-9]{64})$/);
  if(vaultMatch)return adherenceVault(request,env.DB,vaultMatch[1]);
@@ -267,15 +277,23 @@ async function api(request,env,path){
   await ensureFenceTypes(env.DB);await ensureLoading(env.DB);await ensurePatio(env.DB);await ensureTempo(env.DB);await ensureRealizado(env.DB);
   const [h,s]=await env.DB.batch([
    env.DB.prepare('SELECT revision FROM catalogue WHERE singleton=1'),
-   env.DB.prepare('SELECT '+headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' WHEN id IN (SELECT id FROM realizado_sources) THEN 'realizado' ELSE kind END AS kind,")+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
-  return json({revision:h.results[0].revision,sources:s.results.filter(row=>!row.archived),archived:s.results.filter(row=>row.archived)});
+   env.DB.prepare('SELECT '+typedHeaders+', EXISTS (SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources ORDER BY imported_at, rowid')]);
+  return json({revision:h.results[0].revision,sources:s.results.filter(row=>!row.archived&&allowed(user,row.kind)),archived:s.results.filter(row=>row.archived&&allowed(user,row.kind,'remove'))});
  }
  const restore=path.endsWith('/restaurar');
  const id=path.slice('/api/data/'.length,restore?-'/restaurar'.length:undefined);
  if(!idPattern.test(id))return fail('Rota inválida.',404);
- if(restore)return request.method==='POST'?sourceVisibility(request,env.DB,id,false):fail('Método inválido.',405);
- if(request.method==='PUT')return update(request,env.DB,id);
- if(request.method==='DELETE')return sourceVisibility(request,env.DB,id,true);
+ if(request.method!=='PUT'||restore){
+  const source=await env.DB.prepare('SELECT '+typedHeaders+', EXISTS(SELECT 1 FROM source_archive WHERE source_archive.id=sources.id) AS archived FROM sources WHERE id=?').bind(id).first();
+  if(!source||!allowed(user,source.kind,write?'remove':'view')||(!write&&source.archived))return denied();
+  if(restore||request.method==='DELETE'){
+   if(restore&&request.method!=='POST')return fail('Método inválido.',405);
+   const result=await sourceVisibility(request,env.DB,id,!restore);
+   if(result.ok)await audit(env.DB,user,restore?'Restauração':'Exclusão de base',source.name);
+   return result;
+  }
+ }
+ if(request.method==='PUT')return update(request,env.DB,id,user);
  if(request.method==='GET'){
   const result=await env.DB.prepare('SELECT content FROM source_chunks WHERE source_id = ? ORDER BY seq').bind(id).all();
   return result.results.length?json({content:result.results.map(x=>x.content).join('')}):fail('Base não encontrada.',404);
@@ -285,7 +303,14 @@ async function api(request,env,path){
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path!=='/api/data'&&!path.startsWith('/api/data/'))return env.ASSETS.fetch(request);
- try{return await api(request,env,path);}
+ try{
+  if(!env.DB)return fail('Banco indisponível.',503);
+  const user=await authorize(request,env.DB,path);
+  if(user instanceof Response)return user;
+  const response=await api(request,env,path,user);
+  if(response.ok&&request.method==='PUT'&&!idPattern.test(path.slice(10)))await audit(env.DB,user,'Atualização',path.split('/')[3]);
+  return response;
+ }
  catch(error){console.error('Falha no catálogo de bases',error.message);return fail('Falha ao acessar o catálogo. Confira se a migração D1 foi aplicada.',500);}
 }};
 
