@@ -80,11 +80,28 @@ async function setup(db,action,data,req){
  if(!pending)return denied();
  const ref='portal-approval-'+pending.id;
  const repo='leolongobardi/torre-indicadores';
- const proof=await fetch('https://raw.githubusercontent.com/'+repo+'/refs/heads/'+ref+'/wrangler.jsonc',{redirect:'error',headers:{'User-Agent':'torre-indicadores'}});
- if(!proof.ok||(await proof.json()).name!=='torre-indicadores')return denied();
+ // Workers supports manual and follow redirect modes. Never follow a redirect
+ // to a different repository. Both checks require the exact server-issued ref.
+ const options={redirect:'manual',headers:{'User-Agent':'torre-indicadores'}};
+ let approved=false;
+ try{
+  const raw=await fetch('https://raw.githubusercontent.com/'+repo+'/refs/heads/'+ref+'/wrangler.jsonc',options);
+  approved=raw.status===200&&(await raw.json()).name==='torre-indicadores';
+ }catch{}
+ if(!approved){
+  try{
+   const response=await fetch('https://api.github.com/repositories/1473135802/git/ref/heads/'+ref,options);
+   if(response.status!==200)return error('Confirmação do repositório indisponível ('+response.status+').',403);
+   const git=await response.json();
+   approved=git.ref==='refs/heads/'+ref&&git.object?.type==='commit';
+  }catch{return error('Não foi possível consultar o GitHub.',503)}
+ }
+ if(!approved)return denied();
  const deadline=now+7*86400000;
+ try{
  const r=await db.prepare("INSERT INTO portal_users(id,email,name,role,rights,invite,deadline) VALUES('owner','','Leonardo Longobardi','admin','{}',?,?) ON CONFLICT(id) DO UPDATE SET invite=excluded.invite,deadline=excluded.deadline WHERE portal_users.secret IS NULL AND portal_users.deadline<=?").bind(pending.verifier,deadline,now).run();
  if(!r.meta.changes)return denied();
+ }catch{return error('Não foi possível reservar a conta.',503)}
  await db.prepare('DELETE FROM portal_requests').run();
  return reply({approved:true,deadline});
 }
