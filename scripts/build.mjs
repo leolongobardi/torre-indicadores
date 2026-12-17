@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -16,3 +16,5 @@ if(!offline)await writeFile(resolve(root,'dist/_headers'),"/*\n  X-Frame-Options
 const seed=offline?'<script id="seed-bases" type="application/json">'+(await read('seed/bases.json')).replace(/</g,'\\u003c')+'</script>':'';
 await writeFile(output,html.replace('<!--SEED-->',()=>seed));
 console.log(output);
+
+await copyFile(resolve(root,'docs/Guia_Tempo_de_Ciclo.pdf'),resolve(dirname(output),'Guia_Tempo_de_Ciclo.pdf'));

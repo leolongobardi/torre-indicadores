@@ -1275,6 +1275,9 @@ async function saveTempo(button){
 }
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
+ panel('Guia de cálculo do tempo de ciclo','PDF  ·  1 página A4',
+  '<p>Compare a média por viagem e a média dos dias com quatro viagens de exemplo. Confira como os filtros e as etapas ausentes alteram o resultado.</p>',
+  '<a class="cycle-guide" href="Guia_Tempo_de_Ciclo.pdf" download="Guia_Tempo_de_Ciclo.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar PDF</a>')+
  panel('Origem e integração','Dados Brutos Novo · Klaze e Maxtrack',
  '<p>Uma viagem por id_klaze. Em arquivos sobrepostos prevalece a última importação do ID. O filtro Modelo de Data usa a data de inicio_viagem_klaze por padrão. Data Fim da Viagem usa o fim do T4 no Maxtrack, sem substituir datas ausentes. Data Carregamento usa a menor data e hora de início disponível entre fila crítica, fila, carregamento e amarração, mesmo se a duração for excluída. Viagens sem nenhum desses inícios ficam fora desse modelo. Nos dois modelos operacionais, os indicadores de integração sobre o total contratado ficam indisponíveis. As horas de chegada permanecem as reais, mesmo em viagens que atravessam a meia-noite. Com id_maxtrack preenchido, a viagem é integrada. O log MAX por ID Klaze detalha envios e falhas, sem substituir a integração. Sem log, a ausência de envio não é comprovada.</p><p>Usamos Grua Klabin para a operação, tipo e modal. Se estiver vazia, usamos a programada Klaze. Para o prefixo, priorizamos o realizado e depois o programado. Bloco, meso e talhão vêm da contratação.</p>')+
  panel('Ciclo e distâncias','Durações em minutos',

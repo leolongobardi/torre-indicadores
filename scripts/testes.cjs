@@ -636,3 +636,32 @@ test('Descarga por destino separa os comboios, inclui 45 minutos exatos e respei
  assert.match(c.document.main.innerHTML,/Nº de registros<\/span><strong>1</);
  assert.match(c.document.main.innerHTML,/1 \(só ele\) · 50,0 min/);
 });
+
+test('Guia A4 reproduz o cálculo das quatro viagens nos dois modelos e está na Documentação',()=>{
+ const inputs=[[10,20,30,10],[null,10,20,null],[5,10,55,5],[null,null,40,10]];
+ const rows=inputs.map((parts,i)=>{
+  const r=Array(38).fill(null);
+  r[0]=i===3?'2026-12-02':'2026-12-01';
+  r[1]='ABCD'[i];r[2]='max'+i;r[3]=r[0]+'T00:00:00';
+  r[13]=i===3?90:100;r[28]=i===3?100:120;r[31]=i===2?null:i===3?40:50;
+  parts.forEach((x,j)=>r[16+3*j]=x);
+  return r;
+ });
+ const calc=(method,critical='on',trim='on')=>{
+  const events=TempoCiclo.expand(rows,TempoCiclo.limits,new Map(),{critical,trim});
+  return TempoCiclo.summarize(TempoCiclo.trips(events,{},()=>''),[],method);
+ };
+ assert.equal(calc('trip').steps[1],42.5);
+ assert.equal(calc('trip').cycle,920/3);
+ assert.equal(calc('model2').steps[1],47.5);
+ assert.equal(calc('model2').cycle,305);
+ assert.equal(calc('trip','off').steps[1],38.75);
+ assert.equal(calc('model2','off').steps[1],43.75);
+ assert.equal(calc('trip','on','off').selected[2].time[1],75);
+ const c=context([]);c.location.hash='#tempo/documentacao';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.match(c.document.main.innerHTML,/href="Guia_Tempo_de_Ciclo.pdf" download="Guia_Tempo_de_Ciclo.pdf"/);
+ const pdf=fs.readFileSync(path.join(root,'docs/Guia_Tempo_de_Ciclo.pdf'),'latin1');
+ assert.ok(pdf.startsWith('%PDF-'));
+ assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
+});
