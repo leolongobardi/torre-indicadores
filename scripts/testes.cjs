@@ -532,3 +532,41 @@ test('Data Carregamento usa o menor início de T2.1 a T2.4, independente dos fil
   if(route==='aderenciaDia')assert.match(html,/18h–24h/);
  }
 });
+
+test('Agenda usa os quatro horários brutos, preserva a virada do dia e separa a programação da grua',()=>{
+ const r=Array(37).fill(null);
+ Object.assign(r,{0:'2026-12-16',1:'id1',2:'m1',3:'2026-12-16T10:00:00',4:'GR01',5:'CM01',7:'BL01',36:'GR01',
+  14:'2026-12-16T23:40:00',15:'2026-12-16T23:43:00',16:3,17:'2026-12-16T23:43:00',18:'2026-12-16T23:50:00',19:7,
+  20:'2026-12-16T23:50:00',21:'2026-12-17T00:10:00',22:20,23:'2026-12-17T00:10:00',25:10});
+ const fallback=Object.assign(r.slice(),{1:'id2',2:'m2',5:'CM02',7:'BL02',36:' '});
+ const other=Object.assign(r.slice(),{1:'id3',2:'m3',5:'CM03',4:'GR02',7:'BL03'});
+ const c=context([{kind:'tempo',rows:[r,fallback,other]}]);
+ c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',"window.abrir=()=>{selectedCrane='GR01';return agenda(tempoAgenda.rows,tempoAgenda.day,true)};const loadOptions=");
+ vm.runInNewContext(src+';startDashboard()',c);
+ const modal=c.window.abrir();
+ assert.match(modal,/Agenda · GR01 · 16\/12 · Bloco BL01<\/h2>/);
+ assert.match(modal,/3 chegadas únicas/);
+ assert.doesNotMatch(modal,/Chegada · início da etapa 2/);
+ for(const stage of ['Fila crítica','Fila de carga','Carregamento','Amarração'])assert.ok(modal.includes('aria-label="'+stage+' · Início:'));
+ assert.equal((modal.match(/aria-label="Carregamento ·/g)||[]).length,6);
+ assert.match(modal,/Fim estimado pela duração/);
+});
+
+test('Descarga Diário usa AE e os horários de AC e AD sem depender de destino',()=>{
+ const r=Array(37).fill(null);
+ Object.assign(r,{0:'2026-12-14',1:'x',2:'y',3:'2026-12-14T22:30:00',20:'2026-12-15T04:20:00',
+  29:'2026-12-15T23:35:00',30:'2026-12-16T00:15:00',31:42});
+ const c=context([{kind:'tempo',rows:[r]}]);c.location.hash='#tempo/descarga';
+ let change;
+ c.document.main.addEventListener=(k,fn)=>{if(k==='change')change=fn;};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ for(const [value,d] of [['allocation',14],['loading',15],['end',16]]){
+  change({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value}});
+  const html=c.document.main.innerHTML;
+  assert.ok(html.includes('value="2026-12-'+d+'" selected'));
+  assert.match(html,/23h · Tempo de pátio · 42,0 min/);
+  assert.match(html,/16\/12\/2026 00:15:00/);
+  assert.doesNotMatch(html,/Sem destino informado|NaN/);
+ }
+});

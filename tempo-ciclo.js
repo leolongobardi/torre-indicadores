@@ -21,7 +21,7 @@ const TempoCiclo=(()=>{
  }
  const limits=[[null,120],[null,100],[10,50],[5,40]];
  const stages=['Trajeto vazio','Fila crítica de carga','Fila de carga','Carregamento','Amarração de carga','Trajeto carregado','Tempo de pátio'];
- const craneFor=row=>row[36]||row[4]||'Sem grua';
+ const craneFor=row=>row[36]?.trim()||row[4]?.trim()||'Sem grua';
  function classify(row,mapping){
   const crane=craneFor(row);
   return mapping.get(crane)??[/^MA/i.test(crane)?'Pátio':'Campo','Longa'];
