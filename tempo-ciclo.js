@@ -30,6 +30,20 @@ const TempoCiclo=(()=>{
   const [type,modal]=classify(row,mapping);
   return (!filters.type||filters.type===type)&&(!filters.modal||filters.modal===modal);
  }
+ // A data de referência não altera os horários dos eventos nem a base importada.
+ function byDate(rows,model){
+  if(model!=='end')return rows;
+  const selected=[];
+  for(const row of rows){
+   const day=row[30]?.slice(0,10);
+   if(!day||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||
+      new Date(day).toISOString().slice(0,10)!==day)continue;
+   const copy=row.slice();
+   copy[0]=day;
+   selected.push(copy);
+  }
+  return selected;
+ }
  function expand(data,settings,mapping,filters={}){
   const events=[];
   for(const r of data){
@@ -278,6 +292,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

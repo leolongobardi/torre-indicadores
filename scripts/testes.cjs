@@ -466,3 +466,37 @@ test('Carregamento Diário consolida a chegada por grua e preserva retornos do c
   assert.equal((modal.match(/class="agenda-track"/g)||[]).length,2);
  }
 });
+
+test('Modelo de Data aplica o fim do pátio sem alterar a alocação e sem inferir integração',()=>{
+ const make=(id,end)=>{
+  const r=Array(37).fill(null);
+  Object.assign(r,{0:'2026-12-31',1:id,2:'max'+id,3:'2026-12-31T21:00:00',4:'CF01',5:id,
+    20:'2026-12-31T23:00:00',21:'2026-12-31T23:20:00',22:20,29:'2026-12-31T23:50:00',30:end,31:20});
+  return r;
+ };
+ const rows=[make('a','2027-01-01T00:10:00'),make('b',null),make('c','2026-12-31T23:59:59')];
+ const selected=TempoCiclo.byDate(rows,'end');
+ assert.deepEqual(selected.map(r=>r[0]),['2027-01-01','2026-12-31']);
+ assert.equal(selected[0][20],rows[0][20]);
+ assert.equal(TempoCiclo.byDate(rows,'allocation')[0][0],'2026-12-31');
+ assert.deepEqual(TempoCiclo.trips(TempoCiclo.expand(selected,TempoCiclo.limits,new Map()),{from:'2027-01-01'},()=>'' ).map(t=>t.id),['a']);
+ const c=context([{kind:'tempo',rows}]);
+ let handler;
+ c.document.main.addEventListener=(event,fn)=>{if(event==='change')handler=fn;};
+ c.location.hash='#tempo/carga';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ const change=value=>{
+  handler({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value}});
+  return c.document.main.innerHTML;
+ };
+ assert.match(c.document.main.innerHTML,/Aderência da integração/);
+ for(const route of ['carga','descarga','caminhao','diario','viagem','aderencia','aderenciaDia']){
+  c.location.hash='#tempo/'+route;
+  const html=change('end');
+  assert.match(html,/value="end" selected>Data Fim da Viagem/);
+  assert.doesNotMatch(html,/Aderência da integração ·|Aderência total ·|NaN/);
+  if(route==='carga')assert.match(html,/Registros com fim de T4<\/span><strong>1</);
+ }
+ c.location.hash='#tempo/carga';
+ assert.match(change('allocation'),/Nº de registros<\/span><strong>3</);
+});

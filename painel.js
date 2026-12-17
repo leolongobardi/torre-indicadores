@@ -597,8 +597,7 @@ function agenda(rows,day=state.campoDia,includeBlocks=false){
  if(!selectedCrane)return '';
  const entries=rows.filter(r=>r[5]===selectedCrane);
  if(!entries.length)return '';
- const origin=Date.parse(day+'T00:00:00Z');
- const offset=s=>(Date.parse(s+'Z')-origin)/3600000;
+
  const br=s=>s.slice(0,10).split('-').reverse().join('/')+' '+s.slice(11,19);
  const end=24;
  const axis='<div class="agenda-axis">'+Array.from({length:25},(_,h)=>
@@ -606,6 +605,9 @@ function agenda(rows,day=state.campoDia,includeBlocks=false){
  const ordered=entries.slice().sort((a,b)=>a[18].localeCompare(b[18])||String(a[1]).localeCompare(String(b[1])));
  const lines=ordered.map(r=>{
   const arrival=r[18],description='Chegada: '+br(arrival)+' · '+r[7]+' · '+r[3]+' · ID '+r[1];
+  const actualDay=arrival.slice(0,10);
+  const origin=Date.parse(actualDay+'T00:00:00Z');
+  const offset=s=>(Date.parse(s+'Z')-origin)/3600000;
   const marker='<b title="'+text(description)+'" style="position:absolute;z-index:1;top:3px;bottom:3px;left:'+100*offset(arrival)/end+'%;width:3px;background:'+arrivalColor+'"></b>';
   const intervals=(r[21]||[]).filter(([s,e])=>s&&e&&e>s&&offset(s)<24&&offset(e)>0);
   const ranges=intervals.map(([s,e,part,minutes])=>{
@@ -616,7 +618,7 @@ function agenda(rows,day=state.campoDia,includeBlocks=false){
    const color=includeBlocks?(stageColors[part]??'#687c75'):'#28775f';
    return '<i tabindex="0" aria-label="'+text(title)+'" title="'+text(title)+'" style="position:absolute;top:9px;height:10px;border-radius:5px;background:'+color+';left:'+100*Math.max(0,offset(s))/end+'%;width:'+100*(Math.min(end,offset(e))-Math.max(0,offset(s)))/end+'%"></i>';
   }).join('');
-  return [text(r[7]),'<time title="'+text(description)+'">'+text(arrival.slice(11,19))+'</time>',
+  return [text(r[7]),'<time title="'+text(description)+'">'+(actualDay!==day?iso(actualDay)+' ':'')+text(arrival.slice(11,19))+'</time>',
    ...(includeBlocks?[min(r[11])]:[]),'<div class="agenda-track">'+ranges+marker+'</div>'];
  });
  const blocks=confirmedBlocks(entries);
@@ -1080,7 +1082,11 @@ const hostedTempoRows=typeof TempoCiclo==='undefined'?[]:TempoCiclo.records(Repo
 const rawTempo=()=>adherenceFiles.tempo?.rows??hostedTempoRows;
 const wideTempo=()=>rawTempo()[0]?.length>=36;
 let rules=typeof TempoCiclo==='undefined'?[]:TempoCiclo.limits, mapping=new Map(), configVersion=null, configMessage='Carregando parâmetros…';
-const currentTempoRows=(filters={})=>wideTempo()?TempoCiclo.expand(rawTempo(),rules,mapping,filters):rawTempo();
+let dateModel='allocation';
+const dateModels=[['allocation','Data alocação'],['end','Data Fim da Viagem']];
+const usingEnd=()=>wideTempo()&&dateModel==='end';
+const datedTempo=()=>TempoCiclo.byDate(rawTempo(),dateModel);
+const currentTempoRows=(filters={})=>wideTempo()?TempoCiclo.expand(datedTempo(),rules,mapping,filters):rawTempo();
 const tempoOptions={type:'Campo',modal:'',trim:'on',critical:'off'};
 const loadOptions={type:'',modal:''};
 const activeOptions=()=>tempoRoute()==='carga'?{...tempoOptions,...loadOptions}:tempoOptions;
@@ -1126,10 +1132,10 @@ async function saveTempo(button){
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
  panel('Origem e integração','Dados Brutos Novo · Klaze e Maxtrack',
- '<p>Uma viagem por id_klaze. Em arquivos sobrepostos prevalece a última importação do ID. A data é a contratação (inicio_viagem_klaze). Com id_maxtrack preenchido, a viagem é integrada. O log MAX por ID Klaze detalha envios e falhas, sem substituir a integração. Sem log, a ausência de envio não é comprovada.</p><p>Usamos Grua Klabin para a operação, tipo e modal. Se estiver vazia, usamos a programada Klaze. Para o prefixo, priorizamos o realizado e depois o programado. Bloco, meso e talhão vêm da contratação.</p>')+
+ '<p>Uma viagem por id_klaze. Em arquivos sobrepostos prevalece a última importação do ID. O filtro Modelo de Data usa a data de inicio_viagem_klaze por padrão. Data Fim da Viagem usa o fim do T4 no Maxtrack, sem substituir datas ausentes. Nesse recorte, os indicadores de integração sobre o total contratado ficam indisponíveis. As horas de chegada permanecem as reais, mesmo em viagens que atravessam a meia-noite. Com id_maxtrack preenchido, a viagem é integrada. O log MAX por ID Klaze detalha envios e falhas, sem substituir a integração. Sem log, a ausência de envio não é comprovada.</p><p>Usamos Grua Klabin para a operação, tipo e modal. Se estiver vazia, usamos a programada Klaze. Para o prefixo, priorizamos o realizado e depois o programado. Bloco, meso e talhão vêm da contratação.</p>')+
  panel('Ciclo e distâncias','Durações em minutos',
  '<p>T1 é o trajeto vazio. T2 reúne fila crítica, fila, carga e amarração. T3 é o trajeto carregado e T4 é o tempo de pátio. Um início, fim ou tempo registrado indica presença da etapa. Completude exige as quatro, antes dos filtros de duração. Para somar o ciclo é preciso tempo válido nas quatro etapas.</p><p>O estimado vem de Tempo Estimado de Ciclo. Δ km = distância realizada Maxtrack − DMT TOTAL, uma vez por ID com ambas as distâncias. Por Caminhão soma intervalos reais sem sobreposição dentro do dia.</p>')+
- panel('Carregamento Diário','Contagem por ID Klaze no dia da contratação.',
+ panel('Carregamento Diário','Contagem por ID Klaze na data de referência.',
  '<p>O total inclui todas as viagens do recorte. Integradas têm ID Maxtrack. Excluídas são integradas sem dados de campo, chegada ou duração válida. Chegadas com a mesma grua, prefixo e data e hora contam uma vez. Entre IDs válidos, priorizamos a grua programada coincidente, depois o registro com Grua Klabin e a contratação mais recente antes da chegada. As repetições entram nas exclusões. Os blocos exibidos na agenda e no ranking são os das viagens em que as gruas programada e efetiva coincidem. A mesorregião vem de meso e seu ranking soma apenas os minutos excedentes de cada viagem, divididos por 60. As duas aderências dividem integradas e válidas pelo total, respectivamente. O painel exibe a parte inteira dos percentuais. Os cortes de meta e 90 minutos usam os totais individuais válidos.</p>')+
  panel('Como conferir o T2','Ajuste os limites em Parâmetros.',
  '<p><b>Modelo 1</b> soma as parcelas válidas por viagem e tira a média dos totais.</p><p><b>Modelo 2</b> soma três médias do dia. A primeira é a fila crítica, quando incluída. A segunda usa fila + carga por ID, considerando somas positivas. A terceira é a amarração. Cada parcela tem seu próprio número de IDs válidos. O período usa a média simples dos dias com dados. O ciclo usa somente o conjunto completo, por dia. Valores individuais e horas perdidas usam os minutos observados por ID.</p><p>Para reproduzir CALCULO, selecione Modelo 2, Campo, todos os modais, limites iniciais ativos, fila crítica excluída e nenhuma etapa obrigatória. Valores fora dos limites são descartados isoladamente. Os extremos são aceitos. Um traço indica dado ausente.</p>');
@@ -1498,7 +1504,7 @@ function cycleAdherence(report){
  if(!report.integrated.length)return panel(title,description,note('Nenhuma viagem integrada no recorte.'));
  const coverage=TempoCiclo.cycleCoverage(report.integrated,rows);
  if(baseAudit){
-  baseSheet('Completude por ID',['Dia Klaze','ID normalizado','T1','T2','T3','T4','Completo'],report.integrated.map(([day,id])=>{
+  baseSheet('Completude por ID',['Dia de referência','ID normalizado','T1','T2','T3','T4','Completo'],report.integrated.map(([day,id])=>{
    const steps=coverage.byId.get(id);
    return [day,id,...TempoCiclo.steps.map(step=>steps.has(step)),steps.size===4];
   }));
@@ -1522,7 +1528,7 @@ function adherenceReport(dailyOnly=false){
  const active=adherenceCatalog.filter(s=>!s.archived);
  const sources=kind=>active.filter(s=>s.kind===kind);
  const wide=wideTempo();
- const klaze=wide?[{rows:rawTempo().map(r=>[r[0],r[1],r[9],r[6]||r[5],TempoCiclo.craneFor(r),null,null,r[7],r[3],...TempoCiclo.classify(r,mapping),r[2]])}]:sources('klaze-integracao'), max=sources('max-integracao');
+ const klaze=wide?[{rows:datedTempo().map(r=>[r[0],r[1],r[9],r[6]||r[5],TempoCiclo.craneFor(r),null,null,r[7],usingEnd()?r[30]:r[3],...TempoCiclo.classify(r,mapping),r[2]])}]:sources('klaze-integracao'), max=sources('max-integracao');
  const ready=wide||max.length;
  const maxRows=max.flatMap(s=>s.rows);
  const ids=new Map();
@@ -1554,9 +1560,15 @@ function adherenceReport(dailyOnly=false){
  }:null,dailyOnly);
  if(baseAudit){
   baseParams({...adherenceFilters,...(dailyOnly?{'Intervalo em horas':6,'Mensagem que força erro':'rota.areaDestino','Prefixo da grua para Pátio':'MA'}:{})});
-  baseSheet('Klaze cruzada com MAX',[...columnsOf.klaze,'Situação integração','Motivo','responseData.success','responseData.message','Talhão log','Tipo de dado inválido','Dia e hora relatório','message','Erro de rota forçado','Faixa de hora'],joined);
+  baseSheet('Klaze cruzada com MAX',[...columnsOf.klaze.slice(0,8),usingEnd()?'Fim do T4':'Início da viagem','Situação integração','Motivo','responseData.success','responseData.message','Talhão log','Tipo de dado inválido','Dia e hora relatório','message','Erro de rota forçado','Faixa de hora'],joined);
   const ids=new Set(joined.map(r=>idKey(r[1])));
   baseSheet('Tentativas MAX por ID',columnsOf.maxLog,maxRows.filter(r=>ids.has(idKey(r[1]))));
+ }
+ if(usingEnd()){
+  const periods=dailyOnly?report.hourly:report.daily;
+  const series=periods.map(([key,counts])=>[dateBr(key.slice(0,10))+(dailyOnly?' · '+integrationSlotLabel(key.slice(11,13)):''),f(counts.reduce((a,b)=>a+b,0),0)]);
+  return header+controls+kpis([['Viagens com fim de T4',f(scoped.length,0)],['Integração acumulada','—'],['Não integradas','—']])+
+   panel(dailyOnly?'Viagens por faixa de término':'Viagens por dia de término','',table(['Fim do T4','Viagens'],series))+cycleAdherence(report);
  }
  const zero=labels.map(()=>0);
  const total=report.daily.reduce((a,[,rows])=>a.map((v,i)=>v+rows[i]),zero);
@@ -1646,7 +1658,7 @@ function truckReport(rows,operatorFor){
  const header=heading('Por Caminhão','Horas a serviço e sem serviço registrado','');
  if(!rows.length)return header+tempoImportPrompt();
  let first='',last='';
- for(const r of rows)for(const value of [r[0],r[6]?.slice(0,10),r[7]?.slice(0,10)]){
+ for(const r of rows)for(const value of wideTempo()?[r[0]]:[r[0],r[6]?.slice(0,10),r[7]?.slice(0,10)]){
   if(!value)continue;
   if(!first||value<first)first=value;
   if(value>last)last=value;
@@ -1654,7 +1666,7 @@ function truckReport(rows,operatorFor){
  const day=truckDate&&truckDate>=first&&truckDate<=last?truckDate:last;
  const appointments=[];
  const clip=ms=>ms===null?null:new Date(ms).toISOString().slice(0,19);
- const available=TempoCiclo.truckDay(rows,day,normalizeFleet,baseAudit?(r,key,start,end)=>appointments.push([
+ const available=TempoCiclo.truckDay(wideTempo()?rows.filter(r=>r[0]===day):rows,day,normalizeFleet,baseAudit?(r,key,start,end)=>appointments.push([
   ...columnsOf.tempo.map((_,i)=>r[i]),key,operatorFor(r[3]),clip(start),clip(end),start!==null
  ]):null).map(t=>({...t,operator:operatorFor(t.prefix)}));
  const operators=[...new Set(available.map(t=>t.operator))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
@@ -1679,19 +1691,19 @@ function truckReport(rows,operatorFor){
  const input=`<div class="filters"><label>Dia <input type="date" required data-change="truck-date" min="${first}" max="${last}" value="${day}"></label>${select('truck-operator','Operador',truckOperator,[['','Todos'],...operators.map(op=>[op,op])])}</div>`;
  const body=trucks.map(t=>[text(t.prefix),text(t.operator),hstr(t.service),hstr(t.without),f(t.invalid,0)]);
  return header+input+totals+'<section class="panel">'+table(['Prefixo','Operador','A serviço','Sem serviço registrado','Apontamentos sem intervalo válido'],body)+
-  note('Cada linha mostra um caminhão com registro no dia. A serviço soma os intervalos de início e fim da MAX dentro das 24h, incluindo as filas registradas. Intervalos sobrepostos contam uma vez. Sem serviço registrado é o restante do dia. O traço indica ausência de intervalo válido.')+'</section>';
+  note((wideTempo()?'Apenas viagens da data de referência selecionada. ':'')+'Cada linha mostra um caminhão com registro no dia. A serviço soma os intervalos de início e fim da MAX dentro das 24h, incluindo as filas registradas. Intervalos sobrepostos contam uma vez. Sem serviço registrado é o restante do dia. O traço indica ausência de intervalo válido.')+'</section>';
 }
 function tempoOperationalDay(rows,route){
  const isLoad=route==='carga', step=isLoad?2:4;
  const header=heading(isLoad?'Carregamento Diário':'Descarga Diário',isLoad?'Indicadores diários de campo e carregamento':'Indicadores diários do destino e da descarga','');
  const loading=isLoad&&wideTempo();
- const contracts=loading?rawTempo().filter(r=>TempoCiclo.matches(r,mapping,activeOptions())):[];
+ const contracts=loading?datedTempo().filter(r=>TempoCiclo.matches(r,mapping,activeOptions())):[];
  if(!rows.length&&!contracts.length)return header+(loading?tempoModels()+note('Sem registros.'):tempoImportPrompt());
  const filters=tempoDayFilters[route];
  const matching=rows.filter(r=>r[4]===step);
  const earliest=list=>list.reduce((a,r)=>r[6]&&(!a||r[6]<a)?r[6]:a,'');
  const groups=TempoCiclo.group(matching,(r)=>r[1]??r);
- const operationDay=list=>isLoad&&wideTempo()?list[0][0]:earliest(list).slice(0,10)||(isLoad?list.map(r=>r[0]).filter(Boolean).sort()[0]:'');
+ const operationDay=list=>wideTempo()?list[0][0]:earliest(list).slice(0,10)||(isLoad?list.map(r=>r[0]).filter(Boolean).sort()[0]:'');
  const datedIds=loading?contracts:isLoad?rows.filter(r=>r[1]):[];
  const dates=[...new Set([...groups.values()].map(operationDay).concat(datedIds.map(r=>r[0])).filter(Boolean))].sort();
  if(!dates.length)return header+note('A MAX não tem horários válidos para esta etapa.');
@@ -1769,10 +1781,10 @@ function tempoOperationalDay(rows,route){
  const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+(reason==='chegada duplicada'&&rs.length>1?'chegadas duplicadas':reason));
  const ratio=n=>scoped.length?Math.floor(100*n/scoped.length)+'%':'—';
  const audit=loading?[
-  ['Nº de registros',f(scoped.length,0)],
-  ['Nº registros integrados',f(integrated.length,0),'Aderência da integração · '+ratio(integrated.length)],
+  [usingEnd()?'Registros com fim de T4':'Nº de registros',f(scoped.length,0)],
+  ['Nº registros integrados',usingEnd()?'—':f(integrated.length,0),usingEnd()?'':'Aderência da integração · '+ratio(integrated.length)],
   ['Nº registros excluídos',f(integrated.length-chosen.length,0),reasons.join(' · ')],
-  ['Nº registros válidos',f(chosen.length,0),'Aderência total · '+ratio(chosen.length)],
+  ['Nº registros válidos',f(chosen.length,0),usingEnd()?'':'Aderência total · '+ratio(chosen.length)],
   ['Nº registros &gt; meta',f(chosen.filter(r=>r[11]>goal).length,0),f(chosen.filter(r=>r[11]>90).length,0)+' registros &gt; 90 min · Meta '+min(goal)]
  ]:[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
  return header+(wideTempo()?tempoModels():'')+controls+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading);
@@ -1802,6 +1814,19 @@ function baseTempoTrips(all,trips,summary,filters){
   })));
 }
 function tempoReport(){
+ if(!wideTempo()||['parametros','documentacao','importacao'].includes(tempoRoute()))return tempoBody();
+ const model=dateModels.find(([k])=>k===dateModel)[1];
+ baseParams({'Modelo de Data':model});
+ const picker=select('date-model','Modelo de Data:',dateModel,dateModels);
+ const filters='<div class="filters">'+picker+'</div>';
+ const info=usingEnd()?'Fim do T4 · Somente viagens com término registrado. A aderência da integração exige a data de alocação.':'Data alocação · Início da viagem no Klaze';
+ if(usingEnd()&&!datedTempo().length)return heading('Tempo de Ciclo',info,'')+filters+note('Nenhuma viagem com fim de T4 registrado.');
+ const body=tempoBody();
+ const group='<div class="filters">';
+ if(!body.includes(group))return body.replace('</header>',()=>'</header>'+filters+note(info));
+ return body.replace(group,()=>group+picker).replace('</header>',()=>'</header>'+note(info));
+}
+function tempoBody(){
  const route=tempoRoute();
  if(adherenceRoutes.includes(route))return adherenceReport(route==='aderenciaDia');
  if(route==='parametros')return tempoConfig();
@@ -1839,7 +1864,7 @@ function tempoReport(){
  const methodNote=tempoFilters.method==='model2'?'Modelo 2 · média dos dias. T2 soma as médias de fila crítica (opcional), fila + carga por ID e amarração.':tempoFilters.method==='process'
   ?'Calcula a média dos registros de cada operação dentro do dia e soma as médias para compor as etapas e o ciclo.'
   :'Soma os registros de cada etapa por ID e calcula a média das viagens. O ciclo médio usa viagens com as quatro etapas.';
- const caption=wide?note(methodNote+' Data de contratação. Grua Klabin ou, quando ausente, a programada. Marque apenas as etapas obrigatórias.'):note('As etapas marcadas são obrigatórias. Desmarque todas para incluir qualquer combinação. Os três filtros da MAX selecionam registros antes da soma dos tempos. Os IDs com etapas faltantes são avaliados após esse recorte.');
+ const caption=wide?note(methodNote+' Grua Klabin ou, quando ausente, a programada. Marque apenas as etapas obrigatórias.'):note('As etapas marcadas são obrigatórias. Desmarque todas para incluir qualquer combinação. Os três filtros da MAX selecionam registros antes da soma dos tempos. Os IDs com etapas faltantes são avaliados após esse recorte.');
  const totals=kpis([['IDs no recorte',f(summary.ids,0)],['IDs completos',f(summary.complete,0)],['IDs após filtro de etapas',f(summary.selectedIds,0)],['Ciclo médio no período',hstr(summary.cycle)],wide?['T2 médio',f(summary.steps[1],2)+' min']:['Registros sem ID incluídos',f(summary.noId,0)]]);
  if(baseAudit){
   baseSheet('Processos por dia',['Dia','Etapa','Tipo operação','Soma min','Registros','Média min'],
@@ -2451,13 +2476,17 @@ function render(focusSearch=false,caret=null){
   adherenceAutoload=true;
   queueMicrotask(()=>{if(!adherenceBusy)manageAdherence('open',adherenceCode);});
  }
- for(const key of ['postos','ciclo','agendamento','agendamentoDia','cadastro','realizado','realizadoDia','analises','patio','tempo']){
+ for(const key of ['postos','agendamento','agendamentoDia','cadastro','realizado','realizadoDia','analises','patio','tempo']){
   const a=document.getElementById('nav-'+key);
   const active=mode==='ciclo'&&scheduleViews[state.cycleTab]?state.cycleTab:mode;
-  if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===active);
+  if(key==='tempo')a.toggleAttribute('data-active-section',key===active);
   else if(key===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
  document.getElementById('nav-despachos')?.toggleAttribute('data-active-section',mode==='ciclo'&&!!scheduleViews[state.cycleTab]);
+ for(const menu of document.querySelectorAll('.cycle-links')){
+  const summary=menu.querySelector('summary');
+  if(summary&&!summary.id)summary.toggleAttribute('data-active-section',mode==='ciclo'&&!!menu.querySelector('a[href="#ciclo/'+state.cycleTab+'"]'));
+ }
  for(const link of document.querySelectorAll('.cycle-links a')){
   const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+tempoRoute());
   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
@@ -2568,6 +2597,17 @@ main.addEventListener('change',e=>{
  if(k==='truck-date'){
   if(e.target.value&&e.target.validity.valid)truckDate=e.target.value;
   render();main.querySelector('[data-change="truck-date"]')?.focus();return;
+ }
+ if(k==='date-model'){
+  const route=tempoRoute();
+  if(route==='carga'||route==='descarga'){
+   const filters=tempoDayFilters[route];
+   filters.day=main.querySelector?.('[data-change="tempo-operation-day"]')?.value||filters.day;
+  }
+  if(route==='caminhao')truckDate=main.querySelector?.('[data-change="truck-date"]')?.value||truckDate;
+  dateModel=e.target.value;
+  state.page=1;selectedCrane='';tempoAgenda=null;
+  render();return;
  }
  if(k?.startsWith('rule-')){
   const key=k.slice(5);
