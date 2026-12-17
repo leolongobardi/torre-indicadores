@@ -500,3 +500,35 @@ test('Modelo de Data aplica o fim do pátio sem alterar a alocação e sem infer
  c.location.hash='#tempo/carga';
  assert.match(change('allocation'),/Nº de registros<\/span><strong>3</);
 });
+
+test('Data Carregamento usa o menor início de T2.1 a T2.4, independente dos filtros de duração',()=>{
+ const r=Array(37).fill(null);
+ Object.assign(r,{0:'2026-12-30',1:'ABC',2:'MAX',3:'2026-12-30T20:00:00',4:'CF01',5:'CM01',
+  14:'2027-01-01T02:00:00',17:'2026-12-31T23:59:00',20:'2027-01-01T00:20:00',22:20,23:'2027-01-01T00:40:00',30:'2027-01-02T04:00:00'});
+ const empty=r.slice();
+ for(const i of [14,17,20,23])empty[i]=null;
+ assert.equal(TempoCiclo.byDate([empty],'loading').length,0);
+ for(const i of [14,17,20,23]){
+  const single=empty.slice();
+  single[i]='2026-12-31T00:00:00';
+  assert.equal(TempoCiclo.loadingStart(single),single[i]);
+ }
+ assert.equal(TempoCiclo.loadingStart(r),r[17]);
+ const rows=TempoCiclo.byDate([r],'loading');
+ assert.equal(rows[0][0],'2026-12-31');
+ assert.equal(r[0],'2026-12-30');
+ assert.equal(TempoCiclo.byDate([r],'end')[0][0],'2027-01-02');
+ const c=context([{kind:'tempo',rows:[r]}]);
+ let change;
+ c.document.main.addEventListener=(k,fn)=>{if(k==='change')change=fn;};
+ c.location.hash='#tempo/carga';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ for(const route of ['carga','descarga','diario','viagem','caminhao','aderencia','aderenciaDia']){
+  c.location.hash='#tempo/'+route;
+  change({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value:'loading'}});
+  const html=c.document.main.innerHTML;
+  assert.match(html,/value="loading" selected>Data Carregamento/);
+  if(route==='carga')assert.match(html,/value="2026-12-31" selected/);
+  if(route==='aderenciaDia')assert.match(html,/18h–24h/);
+ }
+});

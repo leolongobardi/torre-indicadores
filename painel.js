@@ -1083,8 +1083,10 @@ const rawTempo=()=>adherenceFiles.tempo?.rows??hostedTempoRows;
 const wideTempo=()=>rawTempo()[0]?.length>=36;
 let rules=typeof TempoCiclo==='undefined'?[]:TempoCiclo.limits, mapping=new Map(), configVersion=null, configMessage='Carregando parâmetros…';
 let dateModel='allocation';
-const dateModels=[['allocation','Data alocação'],['end','Data Fim da Viagem']];
-const usingEnd=()=>wideTempo()&&dateModel==='end';
+const dateModels=[['allocation','Data alocação'],['end','Data Fim da Viagem'],['loading','Data Carregamento']];
+const operationalDate=()=>wideTempo()&&dateModel!=='allocation';
+const dateEvent=()=>dateModel==='loading'?'Início do T2':'Fim do T4';
+const dateDescription=()=>dateModel==='loading'?'início de T2':'fim de T4';
 const datedTempo=()=>TempoCiclo.byDate(rawTempo(),dateModel);
 const currentTempoRows=(filters={})=>wideTempo()?TempoCiclo.expand(datedTempo(),rules,mapping,filters):rawTempo();
 const tempoOptions={type:'Campo',modal:'',trim:'on',critical:'off'};
@@ -1132,7 +1134,7 @@ async function saveTempo(button){
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
  panel('Origem e integração','Dados Brutos Novo · Klaze e Maxtrack',
- '<p>Uma viagem por id_klaze. Em arquivos sobrepostos prevalece a última importação do ID. O filtro Modelo de Data usa a data de inicio_viagem_klaze por padrão. Data Fim da Viagem usa o fim do T4 no Maxtrack, sem substituir datas ausentes. Nesse recorte, os indicadores de integração sobre o total contratado ficam indisponíveis. As horas de chegada permanecem as reais, mesmo em viagens que atravessam a meia-noite. Com id_maxtrack preenchido, a viagem é integrada. O log MAX por ID Klaze detalha envios e falhas, sem substituir a integração. Sem log, a ausência de envio não é comprovada.</p><p>Usamos Grua Klabin para a operação, tipo e modal. Se estiver vazia, usamos a programada Klaze. Para o prefixo, priorizamos o realizado e depois o programado. Bloco, meso e talhão vêm da contratação.</p>')+
+ '<p>Uma viagem por id_klaze. Em arquivos sobrepostos prevalece a última importação do ID. O filtro Modelo de Data usa a data de inicio_viagem_klaze por padrão. Data Fim da Viagem usa o fim do T4 no Maxtrack, sem substituir datas ausentes. Data Carregamento usa a menor data e hora de início disponível entre fila crítica, fila, carregamento e amarração, mesmo se a duração for excluída. Viagens sem nenhum desses inícios ficam fora desse modelo. Nos dois modelos operacionais, os indicadores de integração sobre o total contratado ficam indisponíveis. As horas de chegada permanecem as reais, mesmo em viagens que atravessam a meia-noite. Com id_maxtrack preenchido, a viagem é integrada. O log MAX por ID Klaze detalha envios e falhas, sem substituir a integração. Sem log, a ausência de envio não é comprovada.</p><p>Usamos Grua Klabin para a operação, tipo e modal. Se estiver vazia, usamos a programada Klaze. Para o prefixo, priorizamos o realizado e depois o programado. Bloco, meso e talhão vêm da contratação.</p>')+
  panel('Ciclo e distâncias','Durações em minutos',
  '<p>T1 é o trajeto vazio. T2 reúne fila crítica, fila, carga e amarração. T3 é o trajeto carregado e T4 é o tempo de pátio. Um início, fim ou tempo registrado indica presença da etapa. Completude exige as quatro, antes dos filtros de duração. Para somar o ciclo é preciso tempo válido nas quatro etapas.</p><p>O estimado vem de Tempo Estimado de Ciclo. Δ km = distância realizada Maxtrack − DMT TOTAL, uma vez por ID com ambas as distâncias. Por Caminhão soma intervalos reais sem sobreposição dentro do dia.</p>')+
  panel('Carregamento Diário','Contagem por ID Klaze na data de referência.',
@@ -1528,7 +1530,7 @@ function adherenceReport(dailyOnly=false){
  const active=adherenceCatalog.filter(s=>!s.archived);
  const sources=kind=>active.filter(s=>s.kind===kind);
  const wide=wideTempo();
- const klaze=wide?[{rows:datedTempo().map(r=>[r[0],r[1],r[9],r[6]||r[5],TempoCiclo.craneFor(r),null,null,r[7],usingEnd()?r[30]:r[3],...TempoCiclo.classify(r,mapping),r[2]])}]:sources('klaze-integracao'), max=sources('max-integracao');
+ const klaze=wide?[{rows:datedTempo().map(r=>[r[0],r[1],r[9],r[6]||r[5],TempoCiclo.craneFor(r),null,null,r[7],dateModel==='loading'?TempoCiclo.loadingStart(r):dateModel==='end'?r[30]:r[3],...TempoCiclo.classify(r,mapping),r[2]])}]:sources('klaze-integracao'), max=sources('max-integracao');
  const ready=wide||max.length;
  const maxRows=max.flatMap(s=>s.rows);
  const ids=new Map();
@@ -1560,15 +1562,15 @@ function adherenceReport(dailyOnly=false){
  }:null,dailyOnly);
  if(baseAudit){
   baseParams({...adherenceFilters,...(dailyOnly?{'Intervalo em horas':6,'Mensagem que força erro':'rota.areaDestino','Prefixo da grua para Pátio':'MA'}:{})});
-  baseSheet('Klaze cruzada com MAX',[...columnsOf.klaze.slice(0,8),usingEnd()?'Fim do T4':'Início da viagem','Situação integração','Motivo','responseData.success','responseData.message','Talhão log','Tipo de dado inválido','Dia e hora relatório','message','Erro de rota forçado','Faixa de hora'],joined);
+  baseSheet('Klaze cruzada com MAX',[...columnsOf.klaze.slice(0,8),operationalDate()?dateEvent():'Início da viagem','Situação integração','Motivo','responseData.success','responseData.message','Talhão log','Tipo de dado inválido','Dia e hora relatório','message','Erro de rota forçado','Faixa de hora'],joined);
   const ids=new Set(joined.map(r=>idKey(r[1])));
   baseSheet('Tentativas MAX por ID',columnsOf.maxLog,maxRows.filter(r=>ids.has(idKey(r[1]))));
  }
- if(usingEnd()){
+ if(operationalDate()){
   const periods=dailyOnly?report.hourly:report.daily;
   const series=periods.map(([key,counts])=>[dateBr(key.slice(0,10))+(dailyOnly?' · '+integrationSlotLabel(key.slice(11,13)):''),f(counts.reduce((a,b)=>a+b,0),0)]);
-  return header+controls+kpis([['Viagens com fim de T4',f(scoped.length,0)],['Integração acumulada','—'],['Não integradas','—']])+
-   panel(dailyOnly?'Viagens por faixa de término':'Viagens por dia de término','',table(['Fim do T4','Viagens'],series))+cycleAdherence(report);
+  return header+controls+kpis([['Viagens com '+dateDescription(),f(scoped.length,0)],['Integração acumulada','—'],['Não integradas','—']])+
+   panel((dailyOnly?'Viagens por faixa horária · ':'Viagens por dia · ')+dateEvent(),'',table([dateEvent(),'Viagens'],series))+cycleAdherence(report);
  }
  const zero=labels.map(()=>0);
  const total=report.daily.reduce((a,[,rows])=>a.map((v,i)=>v+rows[i]),zero);
@@ -1781,10 +1783,10 @@ function tempoOperationalDay(rows,route){
  const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+(reason==='chegada duplicada'&&rs.length>1?'chegadas duplicadas':reason));
  const ratio=n=>scoped.length?Math.floor(100*n/scoped.length)+'%':'—';
  const audit=loading?[
-  [usingEnd()?'Registros com fim de T4':'Nº de registros',f(scoped.length,0)],
-  ['Nº registros integrados',usingEnd()?'—':f(integrated.length,0),usingEnd()?'':'Aderência da integração · '+ratio(integrated.length)],
+  [operationalDate()?'Registros com '+dateDescription():'Nº de registros',f(scoped.length,0)],
+  ['Nº registros integrados',operationalDate()?'—':f(integrated.length,0),operationalDate()?'':'Aderência da integração · '+ratio(integrated.length)],
   ['Nº registros excluídos',f(integrated.length-chosen.length,0),reasons.join(' · ')],
-  ['Nº registros válidos',f(chosen.length,0),usingEnd()?'':'Aderência total · '+ratio(chosen.length)],
+  ['Nº registros válidos',f(chosen.length,0),operationalDate()?'':'Aderência total · '+ratio(chosen.length)],
   ['Nº registros &gt; meta',f(chosen.filter(r=>r[11]>goal).length,0),f(chosen.filter(r=>r[11]>90).length,0)+' registros &gt; 90 min · Meta '+min(goal)]
  ]:[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
  return header+(wideTempo()?tempoModels():'')+controls+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading);
@@ -1819,8 +1821,8 @@ function tempoReport(){
  baseParams({'Modelo de Data':model});
  const picker=select('date-model','Modelo de Data:',dateModel,dateModels);
  const filters='<div class="filters">'+picker+'</div>';
- const info=usingEnd()?'Fim do T4 · Somente viagens com término registrado. A aderência da integração exige a data de alocação.':'Data alocação · Início da viagem no Klaze';
- if(usingEnd()&&!datedTempo().length)return heading('Tempo de Ciclo',info,'')+filters+note('Nenhuma viagem com fim de T4 registrado.');
+ const info=operationalDate()?(dateModel==='loading'?'Data Carregamento · Primeiro início registrado entre T2.1 e T2.4.':'Fim do T4 · Somente viagens com término registrado.')+' A aderência da integração exige a data de alocação.':'Data alocação · Início da viagem no Klaze';
+ if(operationalDate()&&!datedTempo().length)return heading('Tempo de Ciclo',info,'')+filters+note('Nenhuma viagem com '+dateDescription()+' registrado.');
  const body=tempoBody();
  const group='<div class="filters">';
  if(!body.includes(group))return body.replace('</header>',()=>'</header>'+filters+note(info));
