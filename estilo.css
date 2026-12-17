@@ -266,7 +266,7 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .weight-hour-0{background:#f8dedf;color:#782e39}
 .weight-hour-1{background:#d9eee4;color:#205840}
 .weight-hour-2{background:#f6e5d5;color:#75451f}
-.daily-load .kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.daily-load .kpis{grid-template-columns:repeat(7,minmax(0,1fr))}
 @media screen and (max-width:1250px),print{.daily-load .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media screen and (max-width:620px){.daily-load .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 [hidden]{display:none!important}
@@ -297,3 +297,29 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
 .acc-page .filters{margin:18px 0 8px}
 .account-state{padding:4px 8px;border-radius:6px;background:#e5f3ed;font-weight:650}
 @media print{.acc-page,.login-box{display:none}}
+.load-pair .panel{display:flex;flex-direction:column}
+.load-pair .phead{min-height:72px}
+.load-viz{width:100%;display:block;height:auto;max-height:380px;overflow:visible}
+.load-viz text{font:11.5px system-ui;fill:#53675d}
+.load-viz .muted{fill:#63796f;font-size:11px}
+.load-viz .strong,.load-viz .tag{font-weight:650;fill:#14231d}
+.load-viz .tag{paint-order:stroke;stroke:#fff;stroke-width:3px}
+.load-viz .grid{stroke:#d9e3dc}
+.load-viz .ref{stroke:#7d8f85;stroke-dasharray:3 4}
+.load-viz .target{stroke:#b03a33;stroke-width:1.4;stroke-dasharray:5 4}
+.load-viz .hot{fill:#b03a33;font-weight:600}
+.cm-list{display:grid;gap:11px;padding:10px 0}
+.cm-row{display:grid;grid-template-columns:68px 1fr 78px 68px;gap:8px;align-items:center;font-size:13px}
+.cm-row span{height:12px;border:1px solid #b9aee3;background:#f1eefa;border-radius:6px}
+.cm-row i{height:100%;display:block;background:#6d5cae;border-radius:6px}
+.cm-row small,.cm-row b:nth-child(3){text-align:right}
+.cm-row small{color:#53675d}
+.combo-note,.load-note{font-size:13px;line-height:1.45;color:#41564b}
+.load-note p{margin:7px 0 0}
+@media print{.cm-row{font-size:7pt;grid-template-columns:42px 1fr 54px 44px;gap:3px}.cm-list{gap:4px}.load-note,.combo-note{font-size:8pt}.load-pair .phead{min-height:0}.daily-load .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media print{
+ .field-report.daily-load:before{content:"Carregamento Diário · Resumo executivo"}
+ .daily-load .panel:has(.load-note),.daily-load .load-pair>.panel{break-inside:avoid}
+ .daily-load .load-pair .load-viz{height:46mm;max-width:100%}
+ .daily-load .load-note p{line-height:1.2;margin:3pt 0}
+}

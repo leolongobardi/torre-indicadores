@@ -570,3 +570,26 @@ test('Descarga Diário usa AE e os horários de AC e AD sem depender de destino'
   assert.doesNotMatch(html,/Sem destino informado|NaN/);
  }
 });
+
+test('Carregamento diário · T2.3 anterior, fila até cinco, comboio, produtividade e agenda sem sobreposição',()=>{
+ const make=(i,q)=>{
+  const r=Array(37).fill(null);
+  const d=i?'2026-12-16':'2026-12-15',t=d+'T11:';
+  Object.assign(r,{0:d,1:'id'+i,2:'m'+i,3:t+'00:00',4:'GR01',5:'CM'+i,7:'B01',36:'GR01',
+   17:q==null?null:t+'39:00',18:q==null?null:d+'T12:50:00',19:q,20:t+'50:00',21:d+'T12:10:00',22:i?20:37,23:d+'T12:10:00',25:7});
+  return r;
+ };
+ const rows=[make(0,15),make(1,null),make(2,5),make(3,6),make(4,10),make(5,150)];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',"window.abrir=()=>{selectedCrane='GR01';return agenda(tempoAgenda.rows,tempoAgenda.day,true)};const loadOptions=");
+ vm.runInNewContext(src+';startDashboard()',c);
+ const page=c.document.main.innerHTML,modal=c.window.abrir();
+ assert.match(page,/15\/12 \(T2\.3\).*GR01.*37,0 min · Bloco B01/);
+ assert.match(page,/Chegaram sem fila<\/span><strong>40,0%<\/strong><small>2 de 5 válidos/);
+ assert.match(page,/0,21 cm\/h/);
+ assert.match(page,/4 ou mais · 31,2 min/);
+ assert.match(page,/Fila ou velocidade de carga\?/);
+ assert.match(page,/Limites por apontamento · Aplicados/);
+ assert.match(modal,/Fila de carga · Início: 16\/12\/2026 11:39:00 · Fim: 16\/12\/2026 11:50:00/);
+ assert.doesNotMatch(modal,/Fim: 16\/12\/2026 12:50:00/);
+});
