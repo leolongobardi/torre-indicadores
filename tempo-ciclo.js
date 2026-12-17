@@ -71,7 +71,7 @@ const TempoCiclo=(()=>{
      if((j===1&&filters.critical==='off')||(filters.trim==='on'&&
       ((min!=null&&value<min)||(max!=null&&value>max))))value=null;
     }
-    const event=[r[0],r[1],craneFor(r),r[6]||r[5],step,stages[j],r[i],r[i+1],value,null,r[32],first?r[35]:null,r[33],null,'Com ID',null,modal,r[8],r[7],null];
+    const event=[r[0],r[1],craneFor(r),r[6]||r[5],step,stages[j],r[i],r[i+1],value,null,r[32],first?r[35]:null,r[33],null,'Com ID',null,modal,r[8],r[7],r[37]??null];
     event.raw=r;event.sourceMinutes=r[i+2];
     events.push(event);
     first=false;

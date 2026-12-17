@@ -593,3 +593,46 @@ test('Carregamento diário · T2.3 anterior, fila até cinco, comboio, produtivi
  assert.match(modal,/Fila de carga · Início: 16\/12\/2026 11:39:00 · Fim: 16\/12\/2026 11:50:00/);
  assert.doesNotMatch(modal,/Fim: 16\/12\/2026 12:50:00/);
 });
+
+test('Destino SMART preserva grua e distância e normaliza os horários no trecho com colunas trocadas',async()=>{
+ const fields=['id_klaze','id_maxtrack','inicio_viagem_klaze','grua_programada_klaze','prefixo_klaze','prefixo_maxtrack','bloco','meso','talhao','progresso_viagem_klaze',
+  ...['T1 Trajeto Vazio','T2.1 Fila Crítica','T2.2 Fila','T2.3 Carregamento','T2.4 Amarração de Carga','T3 Trajeto Carregado','T4 Tempo de Pátio'].flatMap(k=>['Início','Fim','Tempo Decorrido'].map(v=>k+' - '+v+'_maxtrack')),
+  'Tempo Estimado de Ciclo','DMT TOTAL','Grua_maxtrack','Grua Klabin','Distância Total (Km)_maxtrack','Destino_SMART'];
+ const row=a=>'<row>'+a.map(v=>'<c t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>';
+ const r=Array(37).fill('');
+ const stamp='2026-12-16T07:00:00',end='2026-12-16T07:45:00';
+ Object.assign(r,{0:'a',1:'m1',2:stamp,3:'G1',28:stamp,29:end,30:45,34:'G2',35:123,36:'MA01'});
+ const alt=Object.assign(r.slice(),{0:'b',1:'m2',2:'G1',3:stamp,28:end,29:stamp,36:'OR01'});
+ const zip=new JSZip();
+ zip.file('xl/worksheets/sheet1.xml','<worksheet>'+row(fields)+row(r)+row(alt)+'</worksheet>');
+ const s=await Fonte.spreadsheet('tempo',new File([await zip.generateAsync({type:'uint8array'})],'destinos.xlsx'));
+ assert.equal(s.rows.length,2);
+ assert.deepEqual(s.rows.map(r=>r[37]),['MA01','OR01']);
+ for(const x of s.rows){
+  assert.deepEqual(x.slice(3,5),[stamp,'G1']);
+  assert.deepEqual(x.slice(29,32),[stamp,end,45]);
+  assert.deepEqual(x.slice(35,37),[123,'G2']);
+ }
+ assert.deepEqual(TempoCiclo.expand(s.rows,TempoCiclo.limits,new Map()).map(r=>r[19]),['MA01','OR01']);
+});
+
+test('Descarga por destino separa os comboios, inclui 45 minutos exatos e respeita o filtro',()=>{
+ const make=(id,d,h,m)=>{
+  const r=Array(38).fill(null);
+  return Object.assign(r,{0:'2026-12-16',1:id,2:'m'+id,3:'2026-12-16T00:00:00',29:'2026-12-16T'+h+':00',31:m,37:d});
+ };
+ const rows=[make('a','A','07:00',30),make('b','A','07:45',80),make('c','B','07:30',50),make('d','A','08:31',40)];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
+ let change;
+ c.document.main.addEventListener=(k,fn)=>{if(k==='change')change=fn;};
+ c.document.main.querySelector=()=>null;
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ const html=c.document.main.innerHTML;
+ assert.match(html,/Chegadas por hora e destino/);
+ assert.match(html,/Distribuição das viagens por faixa de T4/);
+ assert.match(html,/1 \(só ele\) · 40,0 min/);
+ assert.match(html,/2 · 80,0 min/);
+ change({target:{hasAttribute:()=>false,dataset:{change:'tempo-operation-dimension'},value:'B'}});
+ assert.match(c.document.main.innerHTML,/Nº de registros<\/span><strong>1</);
+ assert.match(c.document.main.innerHTML,/1 \(só ele\) · 50,0 min/);
+});

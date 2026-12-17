@@ -252,7 +252,8 @@ const Fonte=(()=>{
        'tempo estimado de ciclo','dmt total','grua maxtrack','distancia total km maxtrack'];
       layout=fields.map(k=>names.indexOf(k));
       if(layout.includes(-1))throw Error('Colunas ausentes no extrato Klaze: '+fields.filter((_,i)=>layout[i]<0).join(', '));
-      if(names.includes('grua klabin'))layout.push(names.indexOf('grua klabin'));
+      if(names.includes('grua klabin')||names.includes('destino smart'))layout.push(names.indexOf('grua klabin'));
+      if(names.includes('destino smart'))layout.push(names.indexOf('destino smart'));
       found=true;
       continue;
      }
@@ -303,9 +304,19 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
-     if(layout.length===35||layout.length===36){
+     if([35,36,37].includes(layout.length)){
       const values=layout.map((col,i)=>i===2||(i>=10&&i<=30&&(i-10)%3!==2)?date(cells[col],mac):
-       i>=10&&i!==33&&i!==35?num(cells[col]):val(cells[col]));
+       i>=10&&i!==33&&i<35?num(cells[col]):val(cells[col]));
+      // Uma exportação acumulada pode trazer outro layout no mesmo arquivo.
+      // A troca de data por grua identifica o trecho. Os pares têm fim antes do início.
+      if(!values[2]&&date(cells[layout[3]],mac)){
+       values[2]=date(cells[layout[3]],mac);
+       values[3]=val(cells[layout[2]]);
+       for(let i=10;i<=28;i+=3){
+        if(values[i]&&values[i+1]&&values[i]>values[i+1])
+         [values[i],values[i+1]]=[values[i+1],values[i]];
+       }
+      }
       if(values[0]&&values[2])rows.push([day(values[2]),...values]);else skipped++;
       continue;
      }

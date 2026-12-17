@@ -323,3 +323,7 @@ th button.sort{background:transparent;border:0;padding:0;min-height:0;line-heigh
  .daily-load .load-pair .load-viz{height:46mm;max-width:100%}
  .daily-load .load-note p{line-height:1.2;margin:3pt 0}
 }
+.yard-arrivals{width:100%;min-width:900px}
+.yard-arrivals :is(td,th):not(:first-child){text-align:center}
+.yard-arrivals tr>:first-child{position:sticky;left:0;background:#eef5f1}
+@media print{.yard-arrivals{min-width:0;table-layout:fixed}.yard-arrivals :is(th,td){font-size:6pt}.yard-arrivals tr>:first-child{width:12%}.yard-arrivals span{padding:0!important}}
