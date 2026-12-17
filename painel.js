@@ -562,6 +562,37 @@ function shade(value){
  const distance=Math.min(1,Math.abs(value-goal)/goal);
  return value>goal?`hsl(3 78% ${93-distance*24}%)`:`hsl(146 45% ${94-distance*16}%)`;
 }
+// A contratação tem um ID por viagem, mas a mesma passagem pode aparecer
+// em vários IDs. A chave operacional exige grua, prefixo e instante completo.
+function uniqueFieldArrivals(rows,candidates){
+ const selected=new Map();
+ const normalize=value=>String(value??'').trim().toUpperCase();
+ const priority=r=>[
+  Number(normalize(r.raw[4])===normalize(r[5])),
+  Number(!!r.raw[36]),Number(r.raw[3]<=r[18]),r.raw[3],r[1]
+ ];
+ const prefer=(a,b)=>{
+  const pa=priority(a),pb=priority(b);
+  const i=pa.findIndex((v,j)=>v!==pb[j]);
+  return i>=0&&pa[i]>pb[i];
+ };
+ for(const row of rows){
+  const prefix=normalizeFleet(row.raw[6]||row.raw[5]);
+  const key=prefix&&row[5]!=='Sem grua'?JSON.stringify([normalize(row[5]),prefix,row[18]]):row[1];
+  const previous=selected.get(key);
+  if(!previous){selected.set(key,row);continue;}
+  const [winner,duplicate]=prefer(row,previous)?[row,previous]:[previous,row];
+  candidates.get(duplicate[1]).reason='chegada duplicada';
+  selected.set(key,winner);
+ }
+ return [...selected.values()];
+}
+// O bloco pertence à programação. Quando a máquina mudou, não atribuir
+// à grua executora um bloco de outra programação.
+function confirmedBlocks(list){
+ return [...new Set(list.filter(r=>!r.raw||String(r.raw[4]??'').trim().toUpperCase()===r[5].trim().toUpperCase())
+  .map(r=>r[4]).filter(b=>b&&b!=='Sem bloco'))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+}
 function agenda(rows,day=state.campoDia,includeBlocks=false){
  if(!selectedCrane)return '';
  const entries=rows.filter(r=>r[5]===selectedCrane);
@@ -588,12 +619,12 @@ function agenda(rows,day=state.campoDia,includeBlocks=false){
   return [text(r[7]),'<time title="'+text(description)+'">'+text(arrival.slice(11,19))+'</time>',
    ...(includeBlocks?[min(r[11])]:[]),'<div class="agenda-track">'+ranges+marker+'</div>'];
  });
- const blocks=[...new Set(entries.map(r=>r[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const blocks=confirmedBlocks(entries);
  const blockTitle=includeBlocks&&blocks.length?' · '+(blocks.length===1?'Bloco ':'Blocos ')+blocks.map(text).join(', '):'';
  const entriesLegend=includeBlocks
   ?fieldNames.map((name,i)=>[stageColors[i],name]).concat(entries.some(r=>(r[21]||[]).some(([, ,part])=>part<0))?[['#687c75','Outros apontamentos']]:[])
   :[['#28775f','Intervalo de carregamento registrado']];
- return panel('Agenda · '+text(selectedCrane)+' · '+iso(day)+blockTitle,ordered.length+' chegadas. Uma linha por viagem, inclusive quando o prefixo se repete.',
+ return panel('Agenda · '+text(selectedCrane)+' · '+iso(day)+blockTitle,ordered.length+(entries[0].raw?(ordered.length===1?' chegada.':' chegadas únicas por prefixo e horário.'):' chegadas. Uma linha por viagem, inclusive quando o prefixo se repete.'),
  legend([[arrivalColor,'Chegada · início da etapa 2'],...entriesLegend])+
  table(['Prefixo','Chegada',...(includeBlocks?['Tempo de campo']:[]),axis],lines,'agenda-table'+(includeBlocks?' agenda-field':'')));
 }
@@ -603,17 +634,20 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const fieldMean=list=>model2?(list.length?split(list).reduce((a,b)=>a+(b??0),0):null):mean(series(list,11));
  const rankLoss=key=>rankMean(valid,key,11).map(r=>({...r,avg:fieldMean(r.list),loss:(sum(r.list,11)-goal*r.list.length)/60}))
   .sort((a,b)=>b.loss-a.loss||a.name.localeCompare(b.name));
- const cranes=rankLoss(5),mesos=rankLoss(3);
+ const cranes=rankLoss(5);
+ const mesos=loading?rankMean(valid.filter(r=>r.raw[8]?.trim()),3,11).map(r=>({
+  ...r,avg:fieldMean(r.list),loss:r.list.reduce((total,row)=>total+Math.max(0,row[11]-goal),0)/60
+ })).sort((a,b)=>b.loss-a.loss||b.avg-a.avg||a.name.localeCompare(b.name)):rankLoss(3);
  const hoursLost=v=>f(v)+' h';
  const peak=[...group(rows,r=>JSON.stringify([hh(r),r[5]]))].sort((a,b)=>b[1].length-a[1].length)[0];
  const p=peak&&JSON.parse(peak[0]);
  const worst=r=>{
   if(!r)return 'Sem registros.';
-  const blocks=[...new Set(r.list.map(v=>v[4]))].sort();
-  return '<strong>'+text(r.name)+'</strong> · '+hoursLost(r.loss)+' em '+f(r.list.length,0)+' registros · Blocos: '+blocks.map(text).join(', ')+'.';
+  const blocks=confirmedBlocks(r.list);
+  return '<strong>'+text(r.name)+'</strong> · '+hoursLost(r.loss)+' em '+f(r.list.length,0)+' registros'+(blocks.length?' · Blocos: '+blocks.map(text).join(', '):'')+'.';
  };
  const highlight=panel('Destaques do dia - '+iso(day),'',
-  '<p>Maior saldo de horas perdidas por grua: '+worst(cranes[0])+'</p><p>Maior saldo de horas perdidas por mesorregião: '+worst(mesos[0])+'</p><p>Pico de chegadas: '+
+  '<p>Maior saldo de horas perdidas por grua: '+worst(cranes[0])+'</p><p>'+(loading?'Maior excesso acumulado por mesorregião: ':'Maior saldo de horas perdidas por mesorregião: ')+worst(mesos[0])+'</p><p>Pico de chegadas: '+
   (peak?'<strong>'+f(peak[1].length,0)+' registros</strong> às '+hour(p[0])+' · '+text(p[1])+' · '+[...group(peak[1],r=>r[3])].map(([meso,list])=>text(meso)+' ('+list.length+')').join(', ')+'.':'Sem chegadas.')+'</p>').replace('class="panel"','class="panel field-highlights"');
  const byHour=group(valid,hh);
  const hourly=slots.map(h=>{
@@ -645,18 +679,18 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  '<div class="field-pair">'+
  panel('Dispersão · hora × tempo de campo','',legend(codes.map(code=>[colors.get(code),text(code)]))+chart('Hora de chegada e minutos de campo',el=>plot(el,Math.max(1,...dots.map(r=>r[11]))*1.06,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{c.globalAlpha=.65;for(const r of dots){c.fillStyle=colors.get(family(r));c.beginPath();c.arc(X((hh(r)+Number(r[18].slice(14,16))/60)/24),Y(r[11]),2.5,0,7);c.fill();}})))+
  panel('Composição do tempo do dia','',bars(['Fila crít.','Fila carga','Carga','Amarração'],split(valid),navy,null,true))+'</div>'+
- '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true)+fieldOffenders('Top 5 ofensores por mesorregião',mesos)+'</div>'+
+ '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true)+fieldOffenders('Top 5 ofensores por mesorregião',mesos,false,loading)+'</div>'+
  panel('Gruas por tempo de campo','',ranking)+'</div>';
 }
-function fieldOffenders(title,ranking,showBlocks=false){
- const top=ranking.filter(r=>r.loss>0).slice(0,5);
+function fieldOffenders(title,ranking,showBlocks=false,excess=false){
+ const top=(excess?ranking:ranking.filter(r=>r.loss>0)).slice(0,5);
  const max=Math.max(1,...top.map(r=>r.avg));
- return panel(title,'',top.length?
+ return panel(title,excess?'Ordem por horas acima da meta, sem descontar viagens mais rápidas. Barras em minutos médios.':'',top.length?
   (baseAudit?baseFigure(['Grupo','Registros','Tempo médio min','Horas perdidas'],top.map(r=>[r.name,r.list.length,r.avg,r.loss])):'')+
   '<div class="field-offenders">'+top.map(r=>{
-   const blocks=showBlocks?[...new Set(r.list.map(row=>row[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')):[];
+   const blocks=showBlocks?confirmedBlocks(r.list):[];
    const details=blocks.length?' · '+(blocks.length===1?'Bloco ':'Blocos ')+blocks.map(text).join(', '):'';
-   return `<div><strong>${text(r.name)}</strong><small>${details} · ${f(r.loss)} h perdidas${showBlocks?' · '+f(r.list.length,0)+' viagens':''}</small>
+   return `<div><strong>${text(r.name)}</strong><small>${details} · ${f(r.loss)} h perdidas${showBlocks||excess?' · '+f(r.list.length,0)+(r.list.length===1?' viagem':' viagens'):''}</small>
   <div class="field-offender-bar"><i style="width:${100*r.avg/max}%"></i><b>${min(r.avg)}</b></div></div>`;}).join('')+'</div>':
   note('Nenhum saldo positivo de horas perdidas no recorte.'));
 }
@@ -1096,7 +1130,7 @@ function tempoDocs(){
  panel('Ciclo e distâncias','Durações em minutos',
  '<p>T1 é o trajeto vazio. T2 reúne fila crítica, fila, carga e amarração. T3 é o trajeto carregado e T4 é o tempo de pátio. Um início, fim ou tempo registrado indica presença da etapa. Completude exige as quatro, antes dos filtros de duração. Para somar o ciclo é preciso tempo válido nas quatro etapas.</p><p>O estimado vem de Tempo Estimado de Ciclo. Δ km = distância realizada Maxtrack − DMT TOTAL, uma vez por ID com ambas as distâncias. Por Caminhão soma intervalos reais sem sobreposição dentro do dia.</p>')+
  panel('Carregamento Diário','Contagem por ID Klaze no dia da contratação.',
- '<p>O total inclui todas as viagens do recorte. Integradas têm ID Maxtrack. Excluídas são integradas sem dados de campo, chegada ou duração válida. As demais são válidas. As duas aderências dividem integradas e válidas pelo total, respectivamente. O painel exibe a parte inteira dos percentuais. Os cortes de meta e 90 minutos usam os totais individuais válidos.</p>')+
+ '<p>O total inclui todas as viagens do recorte. Integradas têm ID Maxtrack. Excluídas são integradas sem dados de campo, chegada ou duração válida. Chegadas com a mesma grua, prefixo e data e hora contam uma vez. Entre IDs válidos, priorizamos a grua programada coincidente, depois o registro com Grua Klabin e a contratação mais recente antes da chegada. As repetições entram nas exclusões. Os blocos exibidos na agenda e no ranking são os das viagens em que as gruas programada e efetiva coincidem. A mesorregião vem de meso e seu ranking soma apenas os minutos excedentes de cada viagem, divididos por 60. As duas aderências dividem integradas e válidas pelo total, respectivamente. O painel exibe a parte inteira dos percentuais. Os cortes de meta e 90 minutos usam os totais individuais válidos.</p>')+
  panel('Como conferir o T2','Ajuste os limites em Parâmetros.',
  '<p><b>Modelo 1</b> soma as parcelas válidas por viagem e tira a média dos totais.</p><p><b>Modelo 2</b> soma três médias do dia. A primeira é a fila crítica, quando incluída. A segunda usa fila + carga por ID, considerando somas positivas. A terceira é a amarração. Cada parcela tem seu próprio número de IDs válidos. O período usa a média simples dos dias com dados. O ciclo usa somente o conjunto completo, por dia. Valores individuais e horas perdidas usam os minutos observados por ID.</p><p>Para reproduzir CALCULO, selecione Modelo 2, Campo, todos os modais, limites iniciais ativos, fila crítica excluída e nenhuma etapa obrigatória. Valores fora dos limites são descartados isoladamente. Os extremos são aceitos. Um traço indica dado ausente.</p>');
 }
@@ -1692,6 +1726,7 @@ function tempoOperationalDay(rows,route){
   row[11]=isLoad?duration:null;row[13]=isLoad?null:duration;
   fieldPartKeys.forEach((part,i)=>{row[fieldOrder[i]]=sumValid(used.filter(r=>normalized(r[5])===part));});
   row[18]=arrival;row[21]=used.map(r=>[r[6],r[7],fieldPartKeys.indexOf(normalized(r[5])),r[8]]);row[22]=dimensions(19)??'Sem destino informado';row[23]=arrival;
+  if(loading){row.raw=first.raw;row[3]=first.raw[8]?.trim()||'Sem mesorregião';}
   adapted.push(row);
  }
  if(isLoad){
@@ -1709,13 +1744,19 @@ function tempoOperationalDay(rows,route){
  const dimension=isLoad?5:22;
  const values=[...new Set(isLoad?[...candidates.values()].map(r=>r.crane):adapted.map(r=>r[dimension]))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const options=[['','Todos'],...[...new Set([...values,...(filters.dimension?[filters.dimension]:[])])].map(v=>[v,v])];
- const chosen=adapted.filter(r=>!filters.dimension||r[dimension]===filters.dimension);
+ const arrivals=loading?uniqueFieldArrivals(adapted,candidates):adapted;
+ const chosen=arrivals.filter(r=>!filters.dimension||r[dimension]===filters.dimension);
  tempoAgenda=isLoad?{rows:chosen,day}:null;
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,dates.map(d=>[d,dateBr(d)]))+
   select('tempo-operation-dimension',isLoad?'Grua':'Destino',filters.dimension??'',options)+
   (isLoad&&!wideTempo()?select('tempo-operation-outliers','Outliers da etapa 2',excludeOutliers?'excluir':'incluir',[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']]):'')+'</div>';
  if(baseAudit){
   baseParams({Dia:day,...(loading?activeOptions():{}),[isLoad?'Grua':'Destino']:filters.dimension,Etapa:step,'Excluir outliers':loading?tempoOptions.trim==='on':isLoad&&excludeOutliers,'Meta campo min':goal,'Meta descarga min':dropGoal});
+  if(loading)for(const event of eventAudit){
+   if(candidates.get(event[1])?.reason==='chegada duplicada'){
+    event[event.length-2]=false;event[event.length-1]='chegada duplicada';
+   }
+  }
   baseSheet('Apontamentos e exclusões',[...columnsOf.tempo,'Dia do painel','Chegada','Grua consolidada','Destino consolidado','Outlier etapa 2','Usado no cálculo','Motivo exclusão'],eventAudit);
   baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
   if(isLoad)baseSheet('Auditoria de IDs',['ID viagem','Grua consolidada','Integrado','Entrou no painel','Motivo exclusão'],
@@ -1725,7 +1766,7 @@ function tempoOperationalDay(rows,route){
  const scoped=[...candidates.values()].filter(r=>!filters.dimension||r.crane===filters.dimension);
  const integrated=scoped.filter(r=>!r.unlinked);
  const exclusions=TempoCiclo.group(integrated.filter(r=>r.reason),r=>r.reason);
- const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+reason);
+ const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+(reason==='chegada duplicada'&&rs.length>1?'chegadas duplicadas':reason));
  const ratio=n=>scoped.length?Math.floor(100*n/scoped.length)+'%':'—';
  const audit=loading?[
   ['Nº de registros',f(scoped.length,0)],
@@ -2416,10 +2457,11 @@ function render(focusSearch=false,caret=null){
   if(['tempo','ciclo'].includes(key))a.toggleAttribute('data-active-section',key===active);
   else if(key===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
+ document.getElementById('nav-despachos')?.toggleAttribute('data-active-section',mode==='ciclo'&&!!scheduleViews[state.cycleTab]);
  for(const link of document.querySelectorAll('.cycle-links a')){
   const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+tempoRoute());
   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
-  if(current){link.closest('details').open=true;document.getElementById('nav-'+mode).parentElement.open=true;}
+  if(current)for(let menu=link.closest('details');menu;menu=menu.parentElement.closest('details'))menu.open=true;
  }
  const report=reportFor(mode);
  const activeTab=mode==='ciclo'?tabsCycle.find(([id])=>id===state.cycleTab):mode==='postos'?fuelSub.find(([id])=>id===state.fuelTab):null;

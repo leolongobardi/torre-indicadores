@@ -3,7 +3,7 @@ const Portal=(()=>{
  const $=s=>document.querySelector(s);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const roles={viewer:'Visualizador',supervisor:'Supervisor',admin:'Administrador'};
- const modules={fuel:'Postos de combustível',tempo:'Tempo de Ciclo',schedule:'Agendamento',trucks:'Cadastro de caminhões',realizado:'Realizado',loading:'Extrato Carregamento',patio:'Extrato Pátio',cycle:'Análises Ciclo'};
+ const modules={fuel:'Postos de combustível',tempo:'Tempo de Ciclo',schedule:'Despachos',trucks:'Cadastro de caminhões',realizado:'Realizado',loading:'Extrato Carregamento',patio:'Extrato Pátio',cycle:'Análises Ciclo'};
  const operations={view:'Consultar',import:'Importar',remove:'Excluir',export:'Exportar',edit:'Parâmetros'};
  const date=n=>n?new Date(n).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—';
  const root=$('#main');

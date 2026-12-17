@@ -442,3 +442,27 @@ test('Carregamento Diário separa contratações, integração e validade e prio
  assert.match(page([rows[3]]),/integrados<\/span><strong>0<\/strong>/);
  assert.match(html,/CF01/);
 });
+
+test('Carregamento Diário consolida a chegada por grua e preserva retornos do caminhão',()=>{
+ const make=(id,programada,bloco,hora,minutos)=>{
+  const row=Array(37).fill(null);
+  Object.assign(row,{0:'2026-12-02',1:id,2:id,3:'2026-12-02T09:00:00',4:programada,5:'ABC01',6:'ABC01',
+   7:bloco,8:'Região Leste',17:'2026-12-02T'+hora,19:minutos,36:'GR01'});
+  return row;
+ };
+ const rows=[make('a','GR08','B08','10:00:00',80),make('b','GR01','B01','10:00:00',80),
+  make('c','GR08','B08','15:00:00',10)];
+ for(const data of [rows,rows.slice().reverse()]){
+  const c=context([{kind:'tempo',rows:data}]);c.location.hash='#tempo/carga';
+  const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',"window.abrir=()=>{selectedCrane='GR01';return agenda(tempoAgenda.rows,tempoAgenda.day,true)};const loadOptions=");
+  vm.runInNewContext(src+';startDashboard()',c);
+  const page=c.document.main.innerHTML, modal=c.window.abrir();
+  assert.match(page,/registros válidos<\/span><strong>2</);
+  assert.match(page,/1 chegada duplicada/);
+  assert.match(page,/Top 5 ofensores por mesorregião[\s\S]*Região Leste[\s\S]*0,2 h perdidas/);
+  assert.match(modal,/Bloco B01/);
+  assert.doesNotMatch(modal,/B08/);
+  assert.equal((modal.match(/>10:00:00</g)||[]).length,1);
+  assert.equal((modal.match(/class="agenda-track"/g)||[]).length,2);
+ }
+});
