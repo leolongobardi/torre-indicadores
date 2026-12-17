@@ -1275,6 +1275,9 @@ async function saveTempo(button){
 }
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
+ panel('T2 · Quais tempos entram na média?','PDF  ·  1 página A4',
+  '<p>Veja quando descartar apenas uma etapa ou a viagem inteira. Compare as médias por viagem e por dia e simule a exclusão da fila crítica.</p>',
+  '<a class="cycle-guide" href="Guia_T2.pdf" download="Guia_T2.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar PDF do T2</a>')+
  panel('Guia de cálculo do tempo de ciclo','PDF  ·  1 página A4',
   '<p>Compare a média por viagem e a média dos dias com quatro viagens de exemplo. Confira como os filtros e as etapas ausentes alteram o resultado.</p>',
   '<a class="cycle-guide" href="Guia_Tempo_de_Ciclo.pdf" download="Guia_Tempo_de_Ciclo.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar PDF</a>')+

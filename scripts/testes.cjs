@@ -665,3 +665,30 @@ test('Guia A4 reproduz o cálculo das quatro viagens nos dois modelos e está na
  assert.ok(pdf.startsWith('%PDF-'));
  assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
 });
+
+test('Guia T2 · a viagem B mantém a fila e C só participa quando os limites estão desligados',()=>{
+ const data=[[10,20,30,10],[null,10,60,4],[null,null,55,null],[null,10,40,10]].map((values,i)=>{
+  const r=Array(38).fill(null);
+  r[0]=i===3?'2026-12-02':'2026-12-01';
+  r[1]='ABCD'[i];r[2]='max'+i;r[3]=r[0]+'T00:00:00';
+  values.forEach((v,j)=>{if(v!=null){r[14+3*j]=r[0]+'T0'+(i+1)+':00:00';r[16+3*j]=v;}});
+  return r;
+ });
+ for(const [trim,critical,totals,m1,m2] of [
+  ['on','on',[70,10,null,60],46.67,55],
+  ['on','off',[60,10,null,60],43.33,50],
+  ['off','on',[70,74,55,60],64.75,67.67]
+ ]){
+  const events=TempoCiclo.expand(data,TempoCiclo.limits,new Map(),{critical,trim});
+  const trips=TempoCiclo.trips(events,{},()=>'');
+  assert.deepEqual(trips.map(t=>t.time[1]),totals);
+  for(const [method,expected] of [['trip',m1],['model2',m2]])
+   assert.equal(+TempoCiclo.summarize(trips,[],method).steps[1].toFixed(2),expected);
+ }
+ const c=context([]);c.location.hash='#tempo/documentacao';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.match(c.document.main.innerHTML,/href="Guia_T2.pdf" download="Guia_T2.pdf"/);
+ const pdf=fs.readFileSync(path.join(root,'docs/Guia_T2.pdf'),'latin1');
+ assert.ok(pdf.startsWith('%PDF-'));
+ assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
+});
