@@ -788,15 +788,15 @@ function loadingNote(model2){
   table(['Etapa','Mínimo','Máximo'],rules.map(([lo,hi],i)=>[fieldNames[i],limit(lo),limit(hi)]))+
   '<div class="load-note"><p><b>Fila crítica (T2.1) · '+(tempoOptions.critical==='off'?'Desconsiderada':'Incluída')+'.</b> Espera registrada antes da fila de carga. O filtro Fila crítica permite retirar essa duração do T2. A chegada continua sendo o primeiro início registrado entre T2.1 e T2.4.</p>'+
   '<p><b>T2 por viagem.</b> Soma das durações consideradas de fila crítica, fila de carga, carregamento e amarração. Com limites ativos, só o apontamento fora do intervalo é excluído. Valores iguais ao limite são aceitos. Uma chegada por grua, prefixo e horário completo.</p>'+
-  '<p><b>Tempo de campo · '+(model2?'Modelo 2.</b> Média da fila crítica + média de fila e carga somadas por ID (soma positiva) + média de amarração. Cada média usa os registros disponíveis da etapa.':'Modelo 1.</b> Soma dos T2 individuais dividida pelas viagens válidas.')+'</p>'+
+  '<p><b>Tempo de campo · '+(model2?'Modelo 2.</b> Soma dos tempos válidos de cada viagem dividida pelo número de viagens válidas do dia. No período, cada dia com dados recebe o mesmo peso.':'Modelo 1.</b> Soma dos T2 individuais dividida pelas viagens válidas.')+'</p>'+
   '<p><b>Chegaram sem fila.</b> Viagens sem registro de fila de carga (T2.2) ou com 0 a 5 min registrados, divididas pelo total válido. Fila crítica é uma etapa separada. A pior média anterior considera apenas a carga (T2.3) do dia anterior ao selecionado, com os mesmos filtros.</p>'+
   '<p><b>Comboio.</b> Para cada chegada válida do recorte, contam-se as chegadas na mesma grua nos 45 minutos anteriores, incluindo simultâneas. As faixas e o comboio usam o T2 individual.</p>'+
   '<p><b>Fila e carga.</b> As linhas pontilhadas indicam as médias do recorte. Fila de carga por viagem inclui zero na ausência de tempo válido. Carga considera apenas durações válidas. O excesso soma somente minutos acima da meta e divide por 60. O saldo por grua desconta também os minutos ganhos abaixo da meta.</p></div>');
 }
 function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.bloco,state.grua,'Outliers: '+state.outliers],audit=[],model2=false,loading=false,previous=null){
  const valid=rows.filter(r=>r[11]!=null),slots=Array.from({length:24},(_,i)=>i);
- const split=list=>model2?TempoCiclo.modelParts(list.map(r=>fieldOrder.map(k=>r[k]))):fieldOrder.map(k=>list.length?sum(list,k)/list.length:null);
- const fieldMean=list=>model2?mean(TempoCiclo.fieldWeights(list.map(r=>fieldOrder.map(k=>r[k]))).totals):mean(series(list,11));
+ const split=list=>loading?TempoCiclo.modelParts(list.map(r=>fieldOrder.map(k=>r[k]))):fieldOrder.map(k=>list.length?sum(list,k)/list.length:null);
+ const fieldMean=list=>mean(series(list,11));
  const rankLoss=key=>rankMean(valid,key,11).map(r=>({...r,avg:fieldMean(r.list),loss:(sum(r.list,11)-goal*r.list.length)/60}))
   .sort((a,b)=>b.loss-a.loss||a.name.localeCompare(b.name));
  const cranes=rankLoss(5);
@@ -1319,6 +1319,7 @@ async function saveTempo(button){
 }
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
+ panel('Cálculo vigente do T2','Tempo de campo','<p>O T2 é a soma das etapas válidas da própria viagem. Os PDFs abaixo são históricos e descrevem fórmulas anteriores. Use esta página para conferir o cálculo atual.</p>')+
  panel('T2 · Comparação OLD e NEW','PDF  ·  1 página A4',
   '<p>Confira seis linhas do Excel e veja como a fila crítica e os divisores alteram a média das 31 viagens do exemplo.</p>',
   '<a class="cycle-guide" href="T2_OLD_NEW.pdf" download="T2_OLD_NEW.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar OLD e NEW</a>')+
@@ -1337,7 +1338,7 @@ function tempoDocs(){
  panel('Descarga Diário','T4 · Tempo de Pátio Maxtrack',
  '<p>A duração vem de Tempo Decorrido (AE). Início (AC) define a hora dos gráficos e fim (AD) define a Data Fim da Viagem. Cada ID com duração conta uma vez na média, inclusive sem destino. O destino vem de Destino_SMART. O mapa conta inícios de T4 por destino. O comboio considera viagens com destino, início e duração no recorte, incluindo a própria viagem e chegadas simultâneas no intervalo de 45 minutos. Viagens sem destino ficam fora do comboio.</p>')+
  panel('Como conferir o T2','Ajuste os limites em Parâmetros.',
- '<p><b>Modelo 1</b> soma as parcelas válidas por viagem e tira a média dos totais.</p><p><b>Modelo 2</b> soma três médias do dia. A primeira é a fila crítica, quando incluída. A segunda usa fila + carga por ID, considerando somas positivas. A terceira é a amarração. Cada parcela tem seu próprio número de IDs válidos. O período usa a média simples dos dias com dados. O ciclo usa somente o conjunto completo, por dia. Valores individuais e horas perdidas usam os minutos observados por ID.</p><p>Para reproduzir CALCULO, selecione Modelo 2, Campo, todos os modais, limites iniciais ativos, fila crítica excluída e nenhuma etapa obrigatória. Valores fora dos limites são descartados isoladamente. Os extremos são aceitos. Um traço indica dado ausente.</p>');
+ '<p><b>Modelo 1</b> soma as parcelas válidas por viagem e tira a média dos totais.</p><p><b>Modelo 2</b> calcula a média dos totais individuais em cada dia e depois a média dos dias com dados. Com um único dia, os dois modelos coincidem. Se houver 23 min de carga e 10 min de amarração, o T2 dessa viagem será 33 min, mesmo que nenhuma outra viagem tenha amarração. A média do ciclo usa viagens completas com T2 válido.</p><p>Valores fora dos limites são descartados isoladamente. Os extremos são aceitos. Um traço indica dado ausente.</p>');
 }
 
 let tempoFilters=hostedTempoRows[0]?.length>=36?{required:[],method:'model2'}:tempoDefaults(),truckDate='',truckOperator='';
@@ -2137,15 +2138,11 @@ function tempoOperationalDay(rows,route){
   }
   baseSheet('Apontamentos e exclusões',[...columnsOf.tempo,'Dia do painel','Chegada','Grua da viagem','Destino consolidado','Outlier etapa 2','Usado no cálculo','Motivo exclusão'],eventAudit.filter(r=>accepts(r[1])));
   if(loading){
-   const daily=tempoFilters.method==='model2';
-   const {counts,totals}=TempoCiclo.fieldWeights(chosen.map(r=>fieldOrder.map(i=>r[i])));
-   const n=chosen.length;
-   baseParams({'Média do painel (min)':n?mean(daily?totals:chosen.map(r=>r[11])):null,'Conferência do T2':'Em Viagens consolidadas, selecione a coluna A inteira e consulte Média no Excel. Use o recorte completo da exportação.',
-    'T2 individual':'Soma dos minutos válidos da própria viagem. A coluna A é um valor ponderado no Modelo 2, não a duração observada.',
-    'Cálculo da coluna A':daily?'Cada parcela válida recebe peso N ÷ quantidade válida da parcela. Somam-se as parcelas ponderadas. Fila + carga entram juntas quando a soma é positiva. Parcelas ausentes contribuem com zero.':'T2 individual após os filtros.',
-    'Viagens válidas (N)':n,'Divisor fila crítica':counts[0],'Divisor fila + carga':counts[1],'Divisor amarração':counts[2]});
+   baseParams({'Média do painel (min)':mean(series(chosen,11)),'Conferência do T2':'Em Viagens consolidadas, selecione a coluna A e consulte Média no Excel.',
+    'T2 individual':'Soma das parcelas válidas da própria viagem. Nenhum tempo é multiplicado ou redistribuído.',
+    'Viagens válidas (N)':chosen.length,'Soma do T2 (min)':sum(chosen,11)});
    baseSheet('Viagens consolidadas',['T2 para média do painel (min)','T2 individual (min)','ID viagem','ID Maxtrack','Dia','Chegada etapa 2','Grua Carregada','grua_programada_klaze','Grua Klabin','Prefixo','Fila crítica min','Fila min','Carregamento min','Fila + carga válida min','Amarração min','Modal','Mesorregião','Bloco','Talhão','Destino','Intervalos de carga'],
-    chosen.map((r,i)=>[daily?totals[i]:r[11],r[11],r[1],r.raw[2],day,r[18],r[5],r.raw[4],r.raw[36],r[7],r[15],r[14],r[16],(r[14]??0)+(r[16]??0)>0?(r[14]??0)+(r[16]??0):null,r[17],r[2],r[3],r[4],r.raw[9],r[22],r[21]]));
+    chosen.map(r=>[r[11],r[11],r[1],r.raw[2],day,r[18],r[5],r.raw[4],r.raw[36],r[7],r[15],r[14],r[16],r[14]!=null||r[16]!=null?(r[14]??0)+(r[16]??0):null,r[17],r[2],r[3],r[4],r.raw[9],r[22],r[21]]));
   }else baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
   if(isLoad)baseSheet('Auditoria de IDs',['ID viagem','Grua Carregada','Integrado','Entrou no painel','Motivo exclusão'],
    [...candidates].filter(([id,c])=>accepts(id)&&(!filters.dimension||c.crane===filters.dimension)).map(([id,c])=>[id,c.crane,!c.unlinked,!c.reason,c.reason]));
@@ -2172,9 +2169,9 @@ function tempoOperationalDay(rows,route){
 function baseTempoTrips(all,trips,summary,filters){
  baseParams(filters);
  const selected=new Set(summary.selected);
- if(wideTempo())baseParams({'Conferência do T2':'Em Viagens Tempo de Ciclo, tire a média de T2 para média do painel (min) no recorte exportado. Células vazias são excluídas. T2 min é a duração individual.',
+ if(wideTempo())baseParams({'Conferência do T2':'Em Viagens Tempo de Ciclo, a coluna J mostra o T2 real de cada viagem válida. Células vazias não entram na média.',
  'T2 válidos':summary.fieldTrips.length,'T2 médio (min)':summary.steps[1],
- 'Peso do T2':filters.method==='model2'?'Cada parcela válida é multiplicada pelo número total de viagens válidas e dividida pelo número de dias válidos e pelo número de registros válidos daquela parcela no dia. Fila e carga contam juntas.':'Cada viagem válida tem o mesmo peso.'});
+ 'Cálculo do período':filters.method==='model2'?'Para vários dias, tire a média da coluna T2 (min) na aba Conferência Modelo 2. Cada dia válido tem o mesmo peso.':'Média da coluna J em Viagens Tempo de Ciclo.'});
  const passes=(t,key)=>!filters[key]||t[key]===filters[key];
  const sameScope=t=>(!filters.from||t.day>=filters.from)&&(!filters.to||t.day<=filters.to)&&['grua','prefix','operator'].every(k=>passes(t,k));
  const matching=all.filter(sameScope);
@@ -2255,7 +2252,7 @@ function tempoBody(){
  if(baseAudit)baseTempoTrips(all,trips,summary,wide?{...tempoFilters,...tempoOptions}:tempoFilters);
  const byDay=[...TempoCiclo.group(trips,t=>t.day)].sort(([a],[b])=>a.localeCompare(b))
   .map(([day,rows])=>[day,summarize(rows)]);
- const methodNote=tempoFilters.method==='model2'?'Modelo 2 · média dos dias. T2 soma as médias de fila crítica (opcional), fila + carga por ID e amarração.':tempoFilters.method==='process'
+ const methodNote=tempoFilters.method==='model2'?'Modelo 2 · média dos totais individuais por dia. Cada dia com viagens válidas tem o mesmo peso no período.':tempoFilters.method==='process'
   ?'Calcula a média dos registros de cada operação dentro do dia e soma as médias para compor as etapas e o ciclo.'
   :'Soma os registros de cada etapa por ID e calcula a média das viagens. O ciclo médio usa viagens com as quatro etapas.';
  const caption=wide?note(methodNote+' Marque apenas as etapas obrigatórias.'):note('As etapas marcadas são obrigatórias. Desmarque todas para incluir qualquer combinação. Os três filtros da MAX selecionam registros antes da soma dos tempos. Os IDs com etapas faltantes são avaliados após esse recorte.');
@@ -2269,12 +2266,12 @@ function tempoBody(){
  }
  const calibration=tempoFilters.method==='model2'?byDay.map(([day,s])=>{
   const values=s.fieldTrips.map(t=>TempoCiclo.parts(t.rows));
-  const [crit,queue,load,tie]=TempoCiclo.modelParts(values);
-  return [day,values.filter(a=>a[0]!=null).length,crit,values.filter(a=>(a[1]??0)+(a[2]??0)>0).length,queue==null?null:queue+load,values.filter(a=>a[3]!=null).length,tie,s.steps[1]];
+  const amounts=[0,1,2,3].map(i=>sum(values,i));
+  return [day,values.length,...amounts,sum(s.fieldTrips.map(t=>t.time),1),s.steps[1]];
  }):[];
- const headings=['Dia','IDs crítica','Fila crítica','IDs fila + carga','Fila + carga','IDs amarração','Amarração','T2 (min)'];
+ const headings=['Dia','IDs válidos','Fila crítica (min)','Fila (min)','Carga (min)','Amarração (min)','Soma T2 (min)','T2 (min)'];
  if(baseAudit&&calibration.length)baseSheet('Conferência Modelo 2',headings,calibration);
- const check=calibration.length?panel('Conferência do Modelo 2','Médias em minutos e quantidade de IDs usados em cada parcela.',table(headings,calibration.map(([day,...nums])=>[dateBr(day),...nums.map((v,i)=>f(v,i%2||i===6?2:0))]))):'';
+ const check=calibration.length?panel('Conferência do Modelo 2','Minutos acumulados por etapa. O T2 médio do dia é a soma dividida pelos IDs válidos.',table(headings,calibration.map(([day,...nums])=>[dateBr(day),...nums.map((v,i)=>f(v,i?2:0))]))):'';
  const dailyByDate=new Map(byDay);
  if(route==='viagem'){
   const rows=summary.selected.slice().sort((a,b)=>b.day.localeCompare(a.day)||(a.id??'').localeCompare(b.id??''));
@@ -2291,7 +2288,7 @@ function tempoBody(){
    if(t.from&&d<t.from||t.to&&d>t.to)return 'Data do modelo · '+dateBr(d);
    return scopeReason(r,tempoOptions)||(t.grua&&TempoCiclo.craneFor(r)!==t.grua?'Filtro de grua':t.prefix&&(r[6]||r[5])!==t.prefix?'Filtro de prefixo':t.operator&&operatorFor(r[6]||r[5])!==t.operator?'Filtro de operador':'Confira as etapas exigidas');
   }):'';
-  return header+controls+diagnostic+caption+totals+stageCards+(wide?note('T2 Campo total é a duração individual. Para conferir o cartão, use a média de “T2 para média do painel (min)” em todas as páginas do recorte. O Excel mantém a precisão completa. '+(tempoFilters.method==='model2'?'O valor ponderado considera os divisores de cada etapa e o mesmo peso por dia. ':'')+'A coluna Situação T2 identifica exclusões.'): '')+'<section class="panel">'+
+  return header+controls+diagnostic+caption+totals+stageCards+(wide?note('T2 para média do painel contém a soma real das etapas válidas por viagem. '+(tempoFilters.method==='model2'?'Para vários dias, confira a média da última coluna de Conferência Modelo 2. ':'')+'A coluna Situação T2 identifica exclusões.'): '')+'<section class="panel">'+
    table(['Data','ID',...(wide?['ID Maxtrack','Progresso','Grua Klabin','grua_programada_klaze','Grua_maxtrack','Prefixo programado','Prefixo realizado','Bloco','Meso','Talhão']:[]),'Prefixo','Operador','Grua Carregada','Etapas faltantes',...tempoSteps.slice(0,2),...(wide?['T2 para média do painel (min)','Situação T2']:[]),...tempoSteps.slice(2),'Carregamento efetivo (min)',...(wide?[]:TempoCiclo.steps.map(i=>'Meta T'+i)),'Ciclo (min)','Estimado (min)','Δ ciclo (min)',
     ...(processMode?['Referência diária (min)']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager+'</section>';
  }

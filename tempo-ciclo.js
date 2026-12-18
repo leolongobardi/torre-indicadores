@@ -82,14 +82,13 @@ const TempoCiclo=(()=>{
  function parts(rows){
   return stages.slice(1,5).map(name=>sum(rows.filter(r=>r[5]===name).map(r=>r[8])));
  }
+ // Cada viagem válida entra uma única vez, com seu próprio T2.
  function modelParts(items){
-  const crit=average(items.map(a=>a[0]));
-  const combined=items.filter(a=>(a[1]??0)+(a[2]??0)>0);
-  const amarr=average(items.map(a=>a[3]));
-  return [crit,...[1,2].map(i=>average(combined.map(a=>a[i]??0))),amarr];
+  const valid=items.filter(a=>a.some(Number.isFinite));
+  return [0,1,2,3].map(i=>valid.length?add(valid.map(a=>a[i]??0))/valid.length:null);
  }
  function model2(trips){
-  return average([...group(trips,t=>t.day).values()].map(list=>sum(modelParts(list.map(t=>parts(t.rows))))));
+  return average([...group(trips,t=>t.day).values()].map(list=>average(list.map(t=>t.time[1]))));
  }
  // Alguns extratos invertem os pares início/fim mesmo com a alocação correta.
  // Só inverter pares com duração não negativa e compatível com os horários.
@@ -104,28 +103,6 @@ const TempoCiclo=(()=>{
    result[i]=end;result[i+1]=start;
   }
   return result;
- }
- function fieldWeights(items){
-  const counts=[0,0,0];
-  const groups=items.map(([critical,queue,load,tie])=>{
-   const combined=(queue??0)+(load??0);
-   const parts=[critical,combined>0?combined:null,tie];
-   parts.forEach((v,i)=>{if(Number.isFinite(v))counts[i]++;});
-   return parts;
-  });
-  const totals=groups.map(row=>row.reduce((total,v,i)=>total+(Number.isFinite(v)?v*items.length/counts[i]:0),0));
-  return {counts,totals};
- }
- // Distribui a contribuição de cada dia entre suas viagens, mantendo peso igual por dia.
- function fieldContributions(valid,method){
-  if(method!=='model2')return new Map(valid.map(t=>[t,t.time[1]]));
-  const days=group(valid,t=>t.day), values=new Map();
-  for(const list of days.values()){
-   const {totals}=fieldWeights(list.map(t=>parts(t.rows)));
-   const scale=valid.length/(days.size*list.length);
-   list.forEach((t,i)=>values.set(t,totals[i]*scale));
-  }
-  return values;
  }
  function records(sources){
   const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length>=36);
@@ -181,7 +158,7 @@ const TempoCiclo=(()=>{
   const selected=all.filter(trip=>required.every(step=>!trip.missing.includes(step)));
   const identified=selected.filter(trip=>trip.id);
   const fieldTrips=identified.filter(t=>!t.fieldReason&&Number.isFinite(t.time[1]));
-  const contributions=fieldContributions(fieldTrips,method);
+  const contributions=new Map(fieldTrips.map(t=>[t,t.time[1]]));
   const operations=new Map();
   for(const trip of selected){
    for(const row of trip.rows){
@@ -196,22 +173,17 @@ const TempoCiclo=(()=>{
   const processes=[...operations.values()].map(op=>({...op,mean:op.sum/op.count})).sort((a,b)=>a.step-b.step||a.name.localeCompare(b.name,'pt-BR'));
   const processSteps=steps.map(step=>sum(processes.filter(p=>p.step===step).map(p=>p.mean)));
   const processCycle=processSteps.every(Number.isFinite)?add(processSteps):null;
-  const tripCycle=average(identified.map(t=>t.cycle));
+  const complete=fieldTrips.filter(t=>Number.isFinite(t.cycle));
+  const periodMean=(rows,key)=>method==='model2'
+   ?average([...group(rows,t=>t.day).values()].map(list=>average(list.map(key))))
+   :average(rows.map(key));
   const means=steps.map((_,i)=>average(identified.map(t=>t.time[i])));
-  means[1]=average([...contributions.values()]);
-  let cycle=tripCycle;
-  if(method==='model2'){
-
-   const complete=identified.filter(t=>t.cycle!=null);
-   cycle=average([...group(complete,t=>t.day).values()].map(list=>{
-    const field=model2(list);
-    return field==null?null:average(list.map(t=>t.time[0]+t.time[2]+t.time[3]))+field;
-   }));
-  }
+  means[1]=method==='model2'?model2(fieldTrips):average([...contributions.values()]);
+  const cycle=periodMean(complete,t=>t.cycle);
   return {selected,fieldTrips,contributions,ids:all.filter(t=>t.id).length,complete:all.filter(t=>t.id&&!t.missing.length).length,selectedIds:identified.length,
    noId:selected.length-identified.length,steps:method==='process'?processSteps:means,
    cycle:method==='process'?processCycle:cycle,estimate:average(identified.map(t=>t.estimate)),
-   cycleDelta:method==='model2'?cycle!=null&&identified.some(t=>t.cycle!=null&&t.estimate!=null)?cycle-average(identified.filter(t=>t.cycle!=null).map(t=>t.estimate)):null:method==='process'?null:average(identified.map(t=>t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null)),
+   cycleDelta:method==='process'?null:periodMean(complete.filter(t=>t.estimate!=null),t=>t.cycle-t.estimate),
    km:average(identified.map(t=>t.km)),expected:average(identified.map(t=>t.expected)),kmDelta:average(identified.map(t=>t.kmDelta)),
    kmCount:identified.filter(t=>t.kmDelta!=null).length,processes};
  }
@@ -342,6 +314,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {fieldWeights,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

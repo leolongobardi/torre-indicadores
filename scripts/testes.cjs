@@ -404,12 +404,12 @@ test('Klaze e Maxtrack · limites inclusivos, médias por ID e dia, cobertura e 
  const rows=[make('a',day,120,100,10,4),make('b',day,121,101,50,40),make('c','2026-12-02',5,null,10,5)];
  const calc=(filters,method='model2')=>TempoCiclo.summarize(TempoCiclo.trips(TempoCiclo.expand(rows,TempoCiclo.limits,new Map(),filters),{},()=>''),[],method);
  const base={critical:'off',trim:'on'};
- assert.equal(calc(base).steps[1],(80+40+15)/2);
- assert.equal(calc({...base,critical:'on'}).steps[1],(120+80+40+20)/2);
+ assert.equal(calc(base).steps[1],((110+90)/2+15)/2);
+ assert.equal(calc({...base,critical:'on'}).steps[1],((230+90)/2+20)/2);
  assert.equal(calc(base,'trip').steps[1],(110+90+15)/3);
  assert.equal(calc(base).kmDelta,10);
  assert.equal(calc(base).complete,3);
- assert.equal(calc({...base,trim:'off'}).steps[1],(130.5+22+15)/2);
+ assert.equal(calc({...base,trim:'off'}).steps[1],((114+191)/2+15)/2);
  const report=TempoCiclo.integration([[day,'a',,,,,,,null,'Campo','Longa','other'],[day,'b',,,,,,,null,'Campo','Longa',null]],[[day,'b','true']]);
  assert.deepEqual(report.integrated,[[day,'a']]);
  assert.deepEqual(report.daily,[[day,[1,1,0]]]);
@@ -637,7 +637,7 @@ test('Descarga por destino separa os comboios, inclui 45 minutos exatos e respei
  assert.match(c.document.main.innerHTML,/1 \(só ele\) · 50,0 min/);
 });
 
-test('Guia A4 reproduz o cálculo das quatro viagens nos dois modelos e está na Documentação',()=>{
+test('Modelo por viagem e média dos dias com volumes diferentes e guia histórico',()=>{
  const inputs=[[10,20,30,10],[null,10,20,null],[5,10,55,5],[null,null,40,10]];
  const rows=inputs.map((parts,i)=>{
   const r=Array(38).fill(null);
@@ -653,10 +653,10 @@ test('Guia A4 reproduz o cálculo das quatro viagens nos dois modelos e está na
  };
  assert.equal(calc('trip').steps[1],42.5);
  assert.equal(calc('trip').cycle,920/3);
- assert.equal(calc('model2').steps[1],47.5);
- assert.equal(calc('model2').cycle,305);
+ assert.equal(calc('model2').steps[1],45);
+ assert.equal(calc('model2').cycle,((340+300)/2+280)/2);
  assert.equal(calc('trip','off').steps[1],38.75);
- assert.equal(calc('model2','off').steps[1],43.75);
+ assert.equal(calc('model2','off').steps[1],42.5);
  assert.equal(calc('trip','on','off').selected[2].time[1],75);
  const c=context([]);c.location.hash='#tempo/documentacao';
  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
@@ -675,9 +675,9 @@ test('Guia T2 · a viagem B mantém a fila e C só participa quando os limites e
   return r;
  });
  for(const [trim,critical,totals,m1,m2] of [
-  ['on','on',[70,10,null,60],46.67,55],
-  ['on','off',[60,10,null,60],43.33,50],
-  ['off','on',[70,74,55,60],64.75,67.67]
+  ['on','on',[70,10,null,60],46.67,50],
+  ['on','off',[60,10,null,60],43.33,47.5],
+  ['off','on',[70,74,55,60],64.75,63.17]
  ]){
   const events=TempoCiclo.expand(data,TempoCiclo.limits,new Map(),{critical,trim});
   const trips=TempoCiclo.trips(events,{},()=>'');
@@ -702,14 +702,16 @@ test('Documentação oferece o comparativo OLD e NEW em uma página',()=>{
  assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
 });
 
-test('Média da coluna ponderada reproduz os três divisores do Modelo 2',()=>{
- for(const critical of [true,false]){
-  const parts=[[critical?10:null,10,24,16],[null,35,33,null],[null,null,19,null],[null,null,null,5],[null,0,null,0]];
-  const {counts,totals}=TempoCiclo.fieldWeights(parts);
-  assert.deepEqual(counts,[critical?1:0,3,3]);
-  const expected=TempoCiclo.modelParts(parts).reduce((s,n)=>s+(n??0),0);
-  assert.ok(Math.abs(totals.reduce((s,n)=>s+n,0)/parts.length-expected)<1e-10);
- }
+test('Amarração isolada permanece na própria viagem, sem multiplicar pelos outros IDs',()=>{
+ const rows=Array.from({length:21},(_,i)=>Object.assign(Array(38).fill(null),{
+  0:'2026-12-16',1:'id'+i,2:'m'+i,4:'X',5:'CM'+i,20:'2026-12-16T06:36:00',22:i?26:23,25:i?null:10
+ }));
+ const trips=TempoCiclo.trips(TempoCiclo.expand(rows,TempoCiclo.limits,new Map(),{trim:'on',critical:'off'}),{},()=>'');
+ const s=TempoCiclo.summarize(trips,[],'model2');
+ assert.equal(s.contributions.get(trips[0]),33);
+ assert.equal(s.steps[1],(33+20*26)/21);
+ for(const t of trips)assert.equal(s.contributions.get(t),t.time[1]);
+ assert.deepEqual(TempoCiclo.modelParts(trips.map(t=>TempoCiclo.parts(t.rows))),[0,0,543/21,10/21]);
 });
 test('Datas invertidas, exportação do dia e busca parcial por IDs Klaze e Maxtrack',()=>{
  const rows=['abc1','abc2','abc3'].map((id,i)=>{
@@ -729,7 +731,7 @@ test('Datas invertidas, exportação do dia e busca parcial por IDs Klaze e Maxt
   baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();return {html,sheets:baseAudit.sheets};
  };const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
- for(const [method,avg] of [['model2',35],['trip',25]]){
+ for(const [method,avg] of [['model2',25],['trip',25]]){
   const {html,sheets}=c.window.inspect('carga','',method);
   const data=sheets.find(s=>s.title==='Viagens consolidadas');
   assert.equal(data.rows.length,3);
@@ -809,7 +811,7 @@ test('O cartão e o Excel de T2 usam as mesmas chegadas válidas, com peso igual
   return {html,sheet:baseAudit.sheets.find(x=>x.title===(route==='carga'?'Viagens consolidadas':'Viagens Tempo de Ciclo'))};
  };const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
- for(const [method,expected] of [['trip',30],['model2',35]])for(const route of ['carga','viagem']){
+ for(const [method,expected] of [['trip',30],['model2',30]])for(const route of ['carga','viagem']){
   const {html,sheet}=c.window.testT2(route,method,'2026-12-01');
   const col=sheet.headers.indexOf('T2 para média do painel (min)');
   const vals=sheet.rows.map(r=>r[col]).filter(Number.isFinite);
@@ -824,6 +826,6 @@ test('O cartão e o Excel de T2 usam as mesmas chegadas válidas, com peso igual
  }
  const {sheet,html}=c.window.testT2('viagem','model2','2026-12-02');
  const vals=sheet.rows.map(r=>r[sheet.headers.indexOf('T2 para média do painel (min)')]).filter(Number.isFinite);
- assert.equal(vals.reduce((a,b)=>a+b,0)/vals.length,27.5);
- assert.match(html,/27,50 min/);
+ assert.deepEqual(Array.from(vals).sort(),[20,30,30]);
+ assert.match(html,/25,00 min/);
 });
