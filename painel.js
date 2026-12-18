@@ -1230,6 +1230,28 @@ const operationalDate=()=>wideTempo()&&dateModel!=='allocation';
 const dateEvent=()=>dateModel==='loading'?'Início do T2':'Fim do T4';
 const dateDescription=()=>dateModel==='loading'?'início de T2':'fim de T4';
 const datedTempo=()=>TempoCiclo.byDate(rawTempo(),dateModel);
+const plannedPicker=(key,value,rows)=>select(key,'Grua programada',value||'',[['','Todas'],...[...new Set([value,...rows.map(r=>r[4])].filter(Boolean))].sort().map(v=>[v,v])]);
+const idTokens=value=>String(value||'').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+const idMatches=(r,q)=>[r[1],r[2]].some(v=>String(v??'').toLowerCase().includes(q));
+const idInput=(key,value)=>'<label>ID da viagem<input type="search" data-change="'+key+'" placeholder="Klaze ou Maxtrack" title="Separe vários IDs por espaço ou vírgula e pressione Enter." value="'+text(value)+'"></label>';
+function traceIds(ids,included,reason){
+ if(!ids.length)return '';
+ const found=rawTempo().filter(r=>ids.some(q=>idMatches(r,q)));
+ const missing=ids.filter(q=>!found.some(r=>idMatches(r,q)));
+ const rows=found.map(r=>{
+  const start=TempoCiclo.loadingStart(r);
+  const day=dateModel==='loading'?start?.slice(0,10):dateModel==='end'?r[30]?.slice(0,10):r[0];
+  return [r[1],r[2],start?dateBr(start.slice(0,10))+' '+start.slice(11,19):null,TempoCiclo.craneFor(r),r[4],included.has(r[1])?'Incluída':!day?'Sem data para o modelo':reason(r,day)];
+ });
+ for(const q of missing)rows.push([q,null,null,null,null,'Nenhum ID correspondente na base ativa.']);
+ const headers=['ID Klaze','ID Maxtrack','Início T2','Grua do painel','Programada','Situação no recorte'];
+ baseSheet('Conferência de IDs',headers,rows);
+ return panel('Conferência de IDs',rows.length>30?'Primeiros 30 resultados. A base de dados inclui a lista completa.':'',table(headers,rows.slice(0,30).map(r=>r.map(v=>text(v??'—')))));
+}
+function scopeReason(r,options){
+ const [type,modal]=TempoCiclo.classify(r,mapping);
+ return options.type&&type!==options.type?'Tipo da viagem · '+type:options.modal&&modal!==options.modal?'Modal · '+modal:!r[2]?'Sem ID Maxtrack':'';
+}
 const currentTempoRows=(filters={})=>wideTempo()?TempoCiclo.expand(datedTempo(),rules,mapping,filters):rawTempo();
 const tempoOptions={type:'Campo',modal:'',trim:'on',critical:'off'};
 const loadOptions={type:'',modal:''};
@@ -1360,6 +1382,46 @@ function schedulingProblems(items,order,colors){
   (baseAudit?baseFigure(['Prefixo','Contratação','Minuto do dia','Desvio min','Status'],points.map(p=>[p.r[3],p.r[22],minuteOf(p.r[22]),deviation(p),p.status])):'')+drawing+
   legend(order.flatMap((label,i)=>label==='Sem dados'?[]:[[colors[i],label]])));
 
+}
+// Novas análises dos despachos
+function scheduleInsights(scoped,dailyOnly){
+ const buckets=['< −60','−60 a < −30','−30 a < −10','−10 a +10','> 10 a 30','> 30 a 60','> 60'];
+ const colors=['#996017','#d7a139','#dfb963','#158259','#db886a','#c35640','#962e31'];
+ const hist=buckets.map(()=>0);
+ const week=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+ const ranges=['00h–03h','04h–07h','08h–11h','12h–15h','16h–19h','20h–23h'];
+ const matrix=week.map(()=>ranges.map(()=>[0,0]));
+ const days=new Map();
+ for(const {r,delta,late,status} of scoped){
+  const counts=days.get(r[0])||[0,0,0,0];
+  days.set(r[0],counts);
+  if(!Number.isFinite(delta)||!Number.isFinite(late)){counts[3]++;continue;}
+  const d=delta<0?delta:Math.max(0,late);
+  hist[d< -60?0:d< -30?1:d< -10?2:d<=10?3:d<=30?4:d<=60?5:6]++;
+  const delayed=status==='Atrasada'||status==='Atraso crítico';
+  counts[delayed?2:status==='No prazo'?0:1]++;
+  const day=(new Date(r[0]+'T00:00:00Z').getUTCDay()+6)%7;
+  const cell=matrix[day]?.[Math.floor(Number(r[2].slice(11,13))/4)];
+  if(cell){cell[1]++;if(delayed)cell[0]++;}
+ }
+ const n=hist.reduce((a,b)=>a+b,0), max=Math.max(1,...hist);
+ const histogram=panel('Histograma do desvio',f(n,0)+' chegadas comparáveis · Minutos antes do início (−) ou após o fim (+). Dentro da janela, o desvio é zero.',
+  n?'<div class="plot-scroll"><div class="dispatch-hist">'+hist.map((v,i)=>
+   '<div><b>'+v+' · '+f(100*v/n)+'%</b><i style="height:'+Math.round(124*v/max)+'px;background:'+colors[i]+'"></i><span>'+buckets[i]+'</span></div>').join('')+'</div></div>':note('Sem chegadas comparáveis.'));
+ baseSheet('Histograma do desvio',['Desvio min','Chegadas','Percentual'],buckets.map((b,i)=>[b,hist[i],n?100*hist[i]/n:null]));
+ if(dailyOnly)return histogram;
+ const labels=['No prazo','Antecipados','Atrasados','Sem dados'];
+ const series=[...days].sort(([a],[b])=>a.localeCompare(b));
+ baseSheet('Evolução dos candidatos',['Dia',...labels,'Total'],series.map(([d,c])=>[d,...c,c.reduce((a,b)=>a+b,0)]));
+ const evolution=panel('Evolução diária dos candidatos','Cada agendamento representa um candidato. O total inclui os que ainda não têm chegada comparável.',
+  labeledBars(series.map(([day,c])=>[iso(day),c]),['#158259','#ca942c','#b94c39','#758696'],labels,null,{cell:66}));
+ const cell=([late,total])=>total?'<span class="dispatch-heat" style="background:hsl(9 65% '+(97-59*late/total)+'%);color:'+(late/total>.58?'white':'#432118')+'">'+f(100*late/total,0)+'% <small>'+late+' / '+total+'</small></span>':'—';
+ const sumPairs=list=>list.reduce(([a,b],[x,y])=>[a+x,b+y],[0,0]);
+ const totals=ranges.map((_,i)=>sumPairs(matrix.map(row=>row[i])));
+ baseSheet('Atrasos por dia e faixa',['Dia da semana','Hora da janela','Atrasos','Comparáveis','% atrasos'],matrix.flatMap((row,i)=>row.map(([a,b],j)=>[week[i],ranges[j],a,b,b?100*a/b:null])));
+ const heat=panel('Atrasos por dia da semana e faixa de horário','Hora de início da janela · Atrasos acima de 10 min após o fim da janela / chegadas comparáveis. Quanto mais vermelho, maior a taxa. Traço indica ausência de dados.',
+  table(['Dia',...ranges,'Total'],[...matrix,totals].map((row,i)=>[week[i]||'Total',...row.map(cell),cell(sumPairs(row))]),'dispatch-grid'));
+ return evolution+histogram+heat;
 }
 function scheduleReport(dailyOnly=false){
  const {filters:scheduleFilters,table:scheduleTableFilters}=scheduleViews[dailyOnly?'agendamentoDia':'agendamento'];
@@ -1504,7 +1566,7 @@ function scheduleReport(dailyOnly=false){
  const abbreviationLegend=dailyOnly?'<p class="note schedule-abbrev"><strong>Abreviações de Agendamentos e realização</strong> '+labels.map((label,i)=>
   label===fullLabels[i]?'':text(label)+' = '+text(fullLabels[i])).filter(Boolean).join(' · ')+'</p>':'';
  return header+controls+summary+note('Na chegada e na saída, até 10 min de desvio ficam no prazo. Acima de 60 min, o desvio é crítico. A aderência considera as chegadas com horário real e janela comparável.')+
-  arrivalPlots+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
+  arrivalPlots+scheduleInsights(scoped,dailyOnly)+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
   indicationPie+topPanel('Top 5 saídas atrasadas',topDepartures,'departure')+'</div>'+
   panel('Aderência por dia','',table(['Dia','Agendamentos',...order,'Aderência'],daily))+timing+
   panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager+colorLegend)+panel('Cargas sem registro (Não foi possível registrar o carregamento)','',missingTable)+abbreviationLegend+upload;
@@ -1969,19 +2031,32 @@ function tempoOperationalDay(rows,route){
  const values=[...new Set(isLoad?[...candidates.values()].map(r=>r.crane):adapted.map(r=>r[dimension]))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const options=[['','Todos'],...[...new Set([...values,...(filters.dimension?[filters.dimension]:[])])].map(v=>[v,v])];
  const arrivals=loading?uniqueFieldArrivals(adapted,candidates):adapted;
- const chosen=arrivals.filter(r=>!filters.dimension||r[dimension]===filters.dimension);
+ const tokens=loading?idTokens(filters.search):[];
+ const dayRecords=new Map(contracts.filter(r=>r[0]===day).map(r=>[r[1],r]));
+ const accepts=id=>{
+  if(!loading)return true;
+  const r=dayRecords.get(id);
+  return !!r&&(!filters.planned||r[4]===filters.planned)&&(!tokens.length||tokens.some(q=>idMatches(r,q)));
+ };
+ const chosen=arrivals.filter(r=>accepts(r[1])&&(!filters.dimension||r[dimension]===filters.dimension));
+ const trace=traceIds(tokens,new Set(chosen.map(r=>r[1])),(r,d)=>{
+  if(d!==day)return 'Data do modelo · '+dateBr(d);
+  return scopeReason(r,activeOptions())||(filters.dimension&&filters.dimension!==TempoCiclo.craneFor(r)?'Filtro de grua':filters.planned&&filters.planned!==r[4]?'Filtro de grua programada':candidates.get(r[1])?.reason||'Sem etapa válida');
+ });
  tempoAgenda=isLoad?{rows:chosen,day}:null;
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,dates.map(d=>[d,dateBr(d)]))+
-  select('tempo-operation-dimension',isLoad?'Grua':'Destino',filters.dimension??'',options)+
+  select('tempo-operation-dimension',loading?'Grua do painel':isLoad?'Grua':'Destino',filters.dimension??'',options)+
+  (loading?plannedPicker('tempo-operation-planned',filters.planned,contracts)+idInput('tempo-operation-search',filters.search):'')+
   (isLoad&&!wideTempo()?select('tempo-operation-outliers','Outliers da etapa 2',excludeOutliers?'excluir':'incluir',[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']]):'')+'</div>';
  if(baseAudit){
   baseParams({Dia:day,...(loading?{...activeOptions(),Modelo:tempoFilters.method}:{}),[isLoad?'Grua':'Destino']:filters.dimension,Etapa:step,'Excluir outliers':loading?tempoOptions.trim==='on':isLoad&&excludeOutliers,'Meta campo min':goal,'Meta descarga min':dropGoal});
+  if(loading)baseParams({'Grua programada':filters.planned,'Busca de IDs':filters.search});
   if(loading)for(const event of eventAudit){
    if(candidates.get(event[1])?.reason==='chegada duplicada'){
     event[event.length-2]=false;event[event.length-1]='chegada duplicada';
    }
   }
-  baseSheet('Apontamentos e exclusões',[...columnsOf.tempo,'Dia do painel','Chegada','Grua consolidada','Destino consolidado','Outlier etapa 2','Usado no cálculo','Motivo exclusão'],eventAudit);
+  baseSheet('Apontamentos e exclusões',[...columnsOf.tempo,'Dia do painel','Chegada','Grua consolidada','Destino consolidado','Outlier etapa 2','Usado no cálculo','Motivo exclusão'],eventAudit.filter(r=>accepts(r[1])));
   if(loading){
    const daily=tempoFilters.method==='model2';
    const {counts,totals}=TempoCiclo.fieldWeights(chosen.map(r=>fieldOrder.map(i=>r[i])));
@@ -1994,10 +2069,10 @@ function tempoOperationalDay(rows,route){
     chosen.map((r,i)=>[daily?totals[i]:r[11],r[11],r[1],r.raw[2],day,r[18],r[5],r.raw[4],r.raw[36],r[7],r[15],r[14],r[16],(r[14]??0)+(r[16]??0)>0?(r[14]??0)+(r[16]??0):null,r[17],r[2],r[3],r[4],r.raw[9],r[22],r[21]]));
   }else baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
   if(isLoad)baseSheet('Auditoria de IDs',['ID viagem','Grua consolidada','Integrado','Entrou no painel','Motivo exclusão'],
-   [...candidates].filter(([,c])=>!filters.dimension||c.crane===filters.dimension).map(([id,c])=>[id,c.crane,!c.unlinked,!c.reason,c.reason]));
+   [...candidates].filter(([id,c])=>accepts(id)&&(!filters.dimension||c.crane===filters.dimension)).map(([id,c])=>[id,c.crane,!c.unlinked,!c.reason,c.reason]));
  }
  if(!isLoad)return header+controls+dropDay(chosen,false);
- const scoped=[...candidates.values()].filter(r=>!filters.dimension||r.crane===filters.dimension);
+ const scoped=[...candidates].filter(([id,c])=>accepts(id)&&(!filters.dimension||c.crane===filters.dimension)).map(([,c])=>c);
  const integrated=scoped.filter(r=>!r.unlinked);
  const exclusions=TempoCiclo.group(integrated.filter(r=>r.reason),r=>r.reason);
  const reasons=[...exclusions].map(([reason,rs])=>f(rs.length,0)+' '+(reason==='chegada duplicada'&&rs.length>1?'chegadas duplicadas':reason));
@@ -2013,7 +2088,7 @@ function tempoOperationalDay(rows,route){
   ['Chegaram sem fila',chosen.length?f(100*free/chosen.length)+'%':'—',free+' de '+chosen.length+' válidos'],
   ['Nº registros &gt; meta',f(chosen.filter(r=>r[11]>goal).length,0),f(chosen.filter(r=>r[11]>90).length,0)+' registros &gt; 90 min · Meta '+min(goal)]
  ]:[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
- return header+(wideTempo()?tempoModels():'')+controls+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading,previous);
+ return header+(wideTempo()?tempoModels():'')+controls+trace+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading,previous);
 }
 function baseTempoTrips(all,trips,summary,filters){
  baseParams(filters);
@@ -2071,9 +2146,9 @@ function tempoBody(){
    localMaxPicker()+Gerencia.html('tempo'))+adherenceManager()+'</div>';
  if(!tempoRows.length&&!(wide&&route==='viagem'))return header+(wide?tempoModels()+note('Sem etapas para os filtros selecionados.'):tempoImportPrompt());
  const search=route==='viagem'?(tempoFilters.tripSearch||'').trim().toLowerCase():'';
- const ids=search.split(/[\s,;]+/).filter(Boolean);
- const matchId=(id,max)=>ids.some(q=>[id,max].some(v=>String(v??'').toLowerCase().includes(q)));
- const scopedRows=ids.length?tempoRows.filter(r=>matchId(r[1],r.raw?.[2])):tempoRows;
+ const ids=idTokens(search);
+ const planned=wide&&route==='viagem'?tempoFilters.planned:'';
+ const scopedRows=tempoRows.filter(r=>(!planned||r.raw[4]===planned)&&(!ids.length||ids.some(q=>idMatches(r.raw||[null,r[1]],q))));
  const all=TempoCiclo.trips(scopedRows,{},operatorFor);
  if(search)baseParams({'Busca por ID':search});
  const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
@@ -2082,8 +2157,8 @@ function tempoBody(){
  const period=(key,label)=>`<label>${label}<input type="date" data-change="tempo-${key}" value="${text(tempoFilters[key])}"></label>`;
  const required=`<fieldset class="tempo-steps"><legend>Etapas faltantes (exigir presença)</legend>${TempoCiclo.steps.map(i=>`<label><input type="checkbox" data-change="tempo-step-${i}" ${tempoFilters.required.includes(i)?'checked':''}> T${i}</label>`).join('')}</fieldset>`;
  const controls=(wide?tempoModels():'')+`<div class="filters">${period('from','De')}${period('to','Até')}
-  ${route==='viagem'?'<label>ID da viagem<input type="search" data-change="tempo-tripSearch" placeholder="Klaze ou Maxtrack" title="Digite o ID completo ou parcial. Separe vários IDs por espaço ou vírgula e pressione Enter." value="'+text(tempoFilters.tripSearch)+'"></label>':''}
-  ${select('tempo-grua','Grua',tempoFilters.grua??'',opts(all.map(t=>t.grua)))}
+  ${route==='viagem'?idInput('tempo-tripSearch',tempoFilters.tripSearch)+(wide?plannedPicker('tempo-planned',planned,rawTempo()):''):''}
+  ${select('tempo-grua',wide?'Grua do painel':'Grua',tempoFilters.grua??'',opts([...all.map(t=>t.grua),...(tempoFilters.grua?[tempoFilters.grua]:[])]))}
   ${select('tempo-prefix','Prefixo',tempoFilters.prefix??'',opts(all.map(t=>t.prefix)))}
   ${select('tempo-operator','Operador',tempoFilters.operator??'',opts(all.map(t=>t.operator)))}
   ${wide?'':`  ${perColumn('outlier','Filtro Outlier')}${perColumn('id','Filtro ID')}${perColumn('queue','Filtro Fila Crítica')}
@@ -2126,12 +2201,11 @@ function tempoBody(){
    ...(processMode?[f(dailyByDate.get(t.day)?.cycle)]:[]),f(t.km),f(t.expected),f(t.kmDelta),
    text([...TempoCiclo.group(t.rows,r=>r[5])].map(([op,rows])=>op.replace(/\n/g,' / ')+' '+min(rows.every(r=>r[8]==null)?null:sum(rows,8))).join(' · '))]);
   const stageCards=kpis(summary.steps.map((value,i)=>['Tempo médio T'+(i+1),min(value)]));
-  let diagnostic='';
-  if(wide&&search&&!rows.length){
-   const found=rawTempo().filter(r=>matchId(r[1],r[2]));
-   diagnostic=note(found.length?'ID localizado fora do recorte. Confira datas, grua, tipo e demais filtros.':'Nenhum ID correspondente na base ativa.');
-   if(found.length)diagnostic+=table(['ID Klaze','ID Maxtrack','Início T2','Grua Klabin','Programada'],found.slice(0,20).map(r=>[r[1],r[2],TempoCiclo.loadingStart(r),r[36],r[4]].map(v=>text(v??'—'))));
-  }
+  const diagnostic=wide?traceIds(ids,new Set(rows.map(t=>t.id)),(r,d)=>{
+   const t=tempoFilters;
+   if(t.from&&d<t.from||t.to&&d>t.to)return 'Data do modelo · '+dateBr(d);
+   return scopeReason(r,tempoOptions)||(planned&&r[4]!==planned?'Filtro de grua programada':t.grua&&TempoCiclo.craneFor(r)!==t.grua?'Filtro de grua':t.prefix&&(r[6]||r[5])!==t.prefix?'Filtro de prefixo':t.operator&&operatorFor(r[6]||r[5])!==t.operator?'Filtro de operador':'Confira as etapas exigidas');
+  }):'';
   return header+controls+diagnostic+caption+totals+stageCards+'<section class="panel">'+
    table(['Data','ID',...(wide?['ID Maxtrack','Progresso','Grua programada','Grua realizada','Prefixo programado','Prefixo realizado','Bloco','Meso','Talhão']:[]),'Prefixo','Operador','Grua','Etapas faltantes',...tempoSteps,'Carregamento efetivo (min)',...(wide?[]:TempoCiclo.steps.map(i=>'Meta T'+i)),'Ciclo (min)','Estimado (min)','Δ ciclo (min)',
     ...(processMode?['Referência diária (min)']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager+'</section>';
@@ -2860,11 +2934,13 @@ main.addEventListener('change',e=>{
  if(k?.startsWith('tempo-operation-')){
   const filters=tempoDayFilters[tempoRoute()];
   filters[k.slice('tempo-operation-'.length)]=e.target.value;
-  if(k==='tempo-operation-day')filters.dimension='';
+  if(k==='tempo-operation-day'){filters.dimension='';filters.planned='';}
+  if(k==='tempo-operation-planned')filters.dimension='';
   render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
  }
  if(k?.startsWith('tempo-')){
   const filter=k.slice(6);
+  if(filter==='planned')tempoFilters.grua='';
   if(filter.startsWith('step-')){
    const step=Number(filter.slice(5));
    tempoFilters.required=e.target.checked?[...tempoFilters.required,step]:tempoFilters.required.filter(i=>i!==step);
