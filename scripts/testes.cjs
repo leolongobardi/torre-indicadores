@@ -692,3 +692,12 @@ test('Guia T2 · a viagem B mantém a fila e C só participa quando os limites e
  assert.ok(pdf.startsWith('%PDF-'));
  assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
 });
+
+test('Documentação oferece o comparativo OLD e NEW em uma página',()=>{
+ const c=context([]);c.location.hash='#tempo/documentacao';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.match(c.document.main.innerHTML,/href="T2_OLD_NEW.pdf" download="T2_OLD_NEW.pdf"/);
+ const pdf=fs.readFileSync(path.join(root,'docs/T2_OLD_NEW.pdf'),'latin1');
+ assert.ok(pdf.startsWith('%PDF-'));
+ assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
+});

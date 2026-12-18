@@ -1275,6 +1275,9 @@ async function saveTempo(button){
 }
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
+ panel('T2 · Comparação OLD e NEW','PDF  ·  1 página A4',
+  '<p>Confira seis linhas do Excel e veja como a fila crítica e os divisores alteram a média das 31 viagens do exemplo.</p>',
+  '<a class="cycle-guide" href="T2_OLD_NEW.pdf" download="T2_OLD_NEW.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar OLD e NEW</a>')+
  panel('T2 · Quais tempos entram na média?','PDF  ·  1 página A4',
   '<p>Veja quando descartar apenas uma etapa ou a viagem inteira. Compare as médias por viagem e por dia e simule a exclusão da fila crítica.</p>',
   '<a class="cycle-guide" href="Guia_T2.pdf" download="Guia_T2.pdf"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Baixar PDF do T2</a>')+

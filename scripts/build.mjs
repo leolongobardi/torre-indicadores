@@ -19,3 +19,4 @@ console.log(output);
 
 await copyFile(resolve(root,'docs/Guia_Tempo_de_Ciclo.pdf'),resolve(dirname(output),'Guia_Tempo_de_Ciclo.pdf'));
 await copyFile(resolve(root,'docs/Guia_T2.pdf'),resolve(dirname(output),'Guia_T2.pdf'));
+await copyFile(resolve(root,'docs/T2_OLD_NEW.pdf'),resolve(dirname(output),'T2_OLD_NEW.pdf'));
