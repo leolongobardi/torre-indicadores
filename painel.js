@@ -1791,7 +1791,7 @@ async function loadAdherence(input){
  for(const picker of main.querySelectorAll('[data-adherence-file]'))picker.disabled=true;
  try{
   const source=await Fonte.spreadsheet(kind,file);
-  adherenceFiles[kind]=source;
+  adherenceFiles[kind]=kind==='tempo'&&source.rows[0]?.length>=36?{...source,rows:TempoCiclo.records([source])}:source;
   if(kind==='tempo')tempoFilters=wideTempo()?{required:[],method:'model2'}:tempoDefaults();
   if(nav()==='tempo'){if(kind==='tempo')truckDate='';render();}
  }catch(error){
@@ -1982,7 +1982,17 @@ function tempoOperationalDay(rows,route){
    }
   }
   baseSheet('Apontamentos e exclusões',[...columnsOf.tempo,'Dia do painel','Chegada','Grua consolidada','Destino consolidado','Outlier etapa 2','Usado no cálculo','Motivo exclusão'],eventAudit);
-  baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
+  if(loading){
+   const daily=tempoFilters.method==='model2';
+   const {counts,totals}=TempoCiclo.fieldWeights(chosen.map(r=>fieldOrder.map(i=>r[i])));
+   const n=chosen.length;
+   baseParams({'Média do painel (min)':n?mean(daily?totals:chosen.map(r=>r[11])):null,'Conferência do T2':'Em Viagens consolidadas, selecione a coluna A inteira e consulte Média no Excel. Use o recorte completo da exportação.',
+    'T2 individual':'Soma dos minutos válidos da própria viagem. A coluna A é um valor ponderado no Modelo 2, não a duração observada.',
+    'Cálculo da coluna A':daily?'Cada parcela válida recebe peso N ÷ quantidade válida da parcela. Somam-se as parcelas ponderadas. Fila + carga entram juntas quando a soma é positiva. Parcelas ausentes contribuem com zero.':'T2 individual após os filtros.',
+    'Viagens válidas (N)':n,'Divisor fila crítica':counts[0],'Divisor fila + carga':counts[1],'Divisor amarração':counts[2]});
+   baseSheet('Viagens consolidadas',['T2 para média do painel (min)','T2 individual (min)','ID viagem','ID Maxtrack','Dia','Chegada etapa 2','Grua','Grua programada','Grua Klabin','Prefixo','Fila crítica min','Fila min','Carregamento min','Fila + carga válida min','Amarração min','Modal','Mesorregião','Bloco','Talhão','Destino','Intervalos de carga'],
+    chosen.map((r,i)=>[daily?totals[i]:r[11],r[11],r[1],r.raw[2],day,r[18],r[5],r.raw[4],r.raw[36],r[7],r[15],r[14],r[16],(r[14]??0)+(r[16]??0)>0?(r[14]??0)+(r[16]??0):null,r[17],r[2],r[3],r[4],r.raw[9],r[22],r[21]]));
+  }else baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
   if(isLoad)baseSheet('Auditoria de IDs',['ID viagem','Grua consolidada','Integrado','Entrou no painel','Motivo exclusão'],
    [...candidates].filter(([,c])=>!filters.dimension||c.crane===filters.dimension).map(([id,c])=>[id,c.crane,!c.unlinked,!c.reason,c.reason]));
  }
@@ -2059,21 +2069,27 @@ function tempoBody(){
  if(route==='importacao')return header+'<div class="report-private">'+
   panel('Bases de Tempo de Ciclo','Importe Dados Brutos Novo (.xlsx). A nova estrutura substitui as bases MAX antigas nos cálculos sem apagar os arquivos.',
    localMaxPicker()+Gerencia.html('tempo'))+adherenceManager()+'</div>';
- if(!tempoRows.length)return header+(wide?tempoModels()+note('Sem etapas para os filtros selecionados.'):tempoImportPrompt());
- const all=TempoCiclo.trips(tempoRows,{},operatorFor);
+ if(!tempoRows.length&&!(wide&&route==='viagem'))return header+(wide?tempoModels()+note('Sem etapas para os filtros selecionados.'):tempoImportPrompt());
+ const search=route==='viagem'?(tempoFilters.tripSearch||'').trim().toLowerCase():'';
+ const ids=search.split(/[\s,;]+/).filter(Boolean);
+ const matchId=(id,max)=>ids.some(q=>[id,max].some(v=>String(v??'').toLowerCase().includes(q)));
+ const scopedRows=ids.length?tempoRows.filter(r=>matchId(r[1],r.raw?.[2])):tempoRows;
+ const all=TempoCiclo.trips(scopedRows,{},operatorFor);
+ if(search)baseParams({'Busca por ID':search});
  const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
  const knownFlags={outlier:['Sim','Não'],id:['Com ID','Sem ID'],queue:['Com Fila Crítica','Sem Fila Crítica']};
  const perColumn=(key,label)=>select('tempo-'+key,label,tempoFilters[key]??'',opts([...knownFlags[key],...tempoRows.map(r=>TempoCiclo.flag(r,TempoCiclo.columns[key]))]));
  const period=(key,label)=>`<label>${label}<input type="date" data-change="tempo-${key}" value="${text(tempoFilters[key])}"></label>`;
  const required=`<fieldset class="tempo-steps"><legend>Etapas faltantes (exigir presença)</legend>${TempoCiclo.steps.map(i=>`<label><input type="checkbox" data-change="tempo-step-${i}" ${tempoFilters.required.includes(i)?'checked':''}> T${i}</label>`).join('')}</fieldset>`;
  const controls=(wide?tempoModels():'')+`<div class="filters">${period('from','De')}${period('to','Até')}
+  ${route==='viagem'?'<label>ID da viagem<input type="search" data-change="tempo-tripSearch" placeholder="Klaze ou Maxtrack" title="Digite o ID completo ou parcial. Separe vários IDs por espaço ou vírgula e pressione Enter." value="'+text(tempoFilters.tripSearch)+'"></label>':''}
   ${select('tempo-grua','Grua',tempoFilters.grua??'',opts(all.map(t=>t.grua)))}
   ${select('tempo-prefix','Prefixo',tempoFilters.prefix??'',opts(all.map(t=>t.prefix)))}
   ${select('tempo-operator','Operador',tempoFilters.operator??'',opts(all.map(t=>t.operator)))}
   ${wide?'':`  ${perColumn('outlier','Filtro Outlier')}${perColumn('id','Filtro ID')}${perColumn('queue','Filtro Fila Crítica')}
   ${select('tempo-method','Método de média',tempoFilters.method,[['trip','Média por viagem'],['process','Soma das médias por processo']])}
 `}  ${required}<button type="button" data-tempo-reset>Limpar filtros</button></div>`;
- const trips=TempoCiclo.trips(tempoRows,tempoFilters,operatorFor);
+ const trips=TempoCiclo.trips(scopedRows,tempoFilters,operatorFor);
  const summarize=rows=>TempoCiclo.summarize(rows,tempoFilters.required,tempoFilters.method);
  const summary=summarize(trips);
  if(baseAudit)baseTempoTrips(all,trips,summary,wide?{...tempoFilters,...tempoOptions}:tempoFilters);
@@ -2110,7 +2126,13 @@ function tempoBody(){
    ...(processMode?[f(dailyByDate.get(t.day)?.cycle)]:[]),f(t.km),f(t.expected),f(t.kmDelta),
    text([...TempoCiclo.group(t.rows,r=>r[5])].map(([op,rows])=>op.replace(/\n/g,' / ')+' '+min(rows.every(r=>r[8]==null)?null:sum(rows,8))).join(' · '))]);
   const stageCards=kpis(summary.steps.map((value,i)=>['Tempo médio T'+(i+1),min(value)]));
-  return header+controls+caption+totals+stageCards+'<section class="panel">'+
+  let diagnostic='';
+  if(wide&&search&&!rows.length){
+   const found=rawTempo().filter(r=>matchId(r[1],r[2]));
+   diagnostic=note(found.length?'ID localizado fora do recorte. Confira datas, grua, tipo e demais filtros.':'Nenhum ID correspondente na base ativa.');
+   if(found.length)diagnostic+=table(['ID Klaze','ID Maxtrack','Início T2','Grua Klabin','Programada'],found.slice(0,20).map(r=>[r[1],r[2],TempoCiclo.loadingStart(r),r[36],r[4]].map(v=>text(v??'—'))));
+  }
+  return header+controls+diagnostic+caption+totals+stageCards+'<section class="panel">'+
    table(['Data','ID',...(wide?['ID Maxtrack','Progresso','Grua programada','Grua realizada','Prefixo programado','Prefixo realizado','Bloco','Meso','Talhão']:[]),'Prefixo','Operador','Grua','Etapas faltantes',...tempoSteps,'Carregamento efetivo (min)',...(wide?[]:TempoCiclo.steps.map(i=>'Meta T'+i)),'Ciclo (min)','Estimado (min)','Δ ciclo (min)',
     ...(processMode?['Referência diária (min)']:[]),'KM observado','KM esperado','Δ KM','Operações (min)'],tableRows)+pager+'</section>';
  }

@@ -91,9 +91,34 @@ const TempoCiclo=(()=>{
  function model2(trips){
   return average([...group(trips,t=>t.day).values()].map(list=>sum(modelParts(list.map(t=>parts(t.rows))))));
  }
+ // Alguns extratos invertem os pares início/fim mesmo com a alocação correta.
+ // Só inverter pares com duração não negativa e compatível com os horários.
+ function chronological(row){
+  let result=row;
+  for(let i=11;i<=29;i+=3){
+   const start=row[i],end=row[i+1],minutes=row[i+2];
+   if(!start||!end||start<=end||!Number.isFinite(minutes)||minutes<0)continue;
+   const span=(Date.parse(start+'Z')-Date.parse(end+'Z'))/60000;
+   if(!Number.isFinite(span)||Math.abs(span-minutes)>1.01)continue;
+   if(result===row)result=row.slice();
+   result[i]=end;result[i+1]=start;
+  }
+  return result;
+ }
+ function fieldWeights(items){
+  const counts=[0,0,0];
+  const groups=items.map(([critical,queue,load,tie])=>{
+   const combined=(queue??0)+(load??0);
+   const parts=[critical,combined>0?combined:null,tie];
+   parts.forEach((v,i)=>{if(Number.isFinite(v))counts[i]++;});
+   return parts;
+  });
+  const totals=groups.map(row=>row.reduce((total,v,i)=>total+(Number.isFinite(v)?v*items.length/counts[i]:0),0));
+  return {counts,totals};
+ }
  function records(sources){
   const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length>=36);
-  if(wide.length)return [...new Map(wide.flatMap(s=>s.rows.map(r=>[r[1].toLowerCase(),r]))).values()];
+  if(wide.length)return [...new Map(wide.flatMap(s=>s.rows.map(r=>[r[1].toLowerCase(),r]))).values()].map(chronological);
   const unique=new Map();
   for(const source of sources.filter(s=>s.kind==='tempo')){
    source.rows.forEach((row,index)=>{
@@ -303,6 +328,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {fieldWeights,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

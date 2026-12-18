@@ -701,3 +701,44 @@ test('Documentação oferece o comparativo OLD e NEW em uma página',()=>{
  assert.ok(pdf.startsWith('%PDF-'));
  assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length,1);
 });
+
+test('Média da coluna ponderada reproduz os três divisores do Modelo 2',()=>{
+ for(const critical of [true,false]){
+  const parts=[[critical?10:null,10,24,16],[null,35,33,null],[null,null,19,null],[null,null,null,5],[null,0,null,0]];
+  const {counts,totals}=TempoCiclo.fieldWeights(parts);
+  assert.deepEqual(counts,[critical?1:0,3,3]);
+  const expected=TempoCiclo.modelParts(parts).reduce((s,n)=>s+(n??0),0);
+  assert.ok(Math.abs(totals.reduce((s,n)=>s+n,0)/parts.length-expected)<1e-10);
+ }
+});
+test('Datas invertidas, exportação do dia e busca parcial por IDs Klaze e Maxtrack',()=>{
+ const rows=['abc1','abc2','abc3'].map((id,i)=>{
+  const r=Array(38).fill(null);
+  Object.assign(r,{0:'2026-12-15',1:id,2:'max'+i,3:'2026-12-15T22:00:00',4:'GR01',5:'CM'+i,
+   20:'2026-12-17T00:10:00',21:'2026-12-16T23:50:00',22:20,25:i?1:15,36:'GR02'});
+  return r;
+ });
+ const data=TempoCiclo.records([{kind:'tempo',rows}]);
+ assert.equal(data[0][20],rows[0][21]);
+ assert.equal(rows[0][20],'2026-12-17T00:10:00');
+ const c=context([{kind:'tempo',rows}]);
+ c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.inspect=(route,id,method)=>{
+  location.hash='#tempo/'+route;dateModel='loading';tempoFilters.tripSearch=id;tempoFilters.method=method;
+  tempoFilters.from=tempoFilters.to=tempoDayFilters.carga.day='2026-12-16';
+  baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();return {html,sheets:baseAudit.sheets};
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const [method,avg] of [['model2',35],['trip',25]]){
+  const {html,sheets}=c.window.inspect('carga','',method);
+  const data=sheets.find(s=>s.title==='Viagens consolidadas');
+  assert.equal(data.rows.length,3);
+  assert.equal(data.rows.reduce((s,r)=>s+r[0],0)/3,avg);
+  assert.equal(data.rows[1][1],20);
+  assert.ok(html.includes('Tempo de campo (med)</span><strong>'+avg+',0 min'));
+ }
+ const result=c.window.inspect('viagem','ABC1, max2','model2');
+ assert.match(result.html,/data-change="tempo-tripSearch"/);
+ assert.equal(result.sheets.find(s=>s.title==='Viagens Tempo de Ciclo').rows.map(r=>r[2]).join(','),'abc1,abc3');
+ assert.match(c.window.inspect('viagem','zzz','model2').html,/Nenhum ID correspondente/);
+});
