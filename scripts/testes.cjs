@@ -766,19 +766,32 @@ test('Despachos · histogramas por recorte e mapa de atrasos semanal apenas no p
   if(!d)assert.equal(s.find(x=>x.title==='Atrasos por dia e faixa').rows.find(r=>r[0]==='Qua'&&r[1]==='08–11h').join(','),'Qua,08–11h,3,8,37.5');
  }
 });
-test('Consulta por IDs preserva a grua Klabin e explica exclusões parciais na seleção programada',()=>{
- const rows=['A1','A2','A3'].map((id,i)=>Object.assign(Array(38).fill(null),{0:'2026-12-15',1:id,2:id,3:'2026-12-15T23:00:00',4:i===2?'P2':'P1',5:'CM'+i,20:'2026-12-16T04:30:00',22:22,36:'G1'}));
+test('Grua Carregada é o único filtro e preserva a origem em Por viagem e no Excel',()=>{
+ const rows=['A1','A2','A3','A4'].map((id,i)=>Object.assign(Array(38).fill(null),{
+  0:'2026-12-15',1:id,2:id,3:'2026-12-15T23:00:00',4:['P1','G1','P2',null][i],5:'CM'+i,
+  20:'2026-12-16T04:30:00',22:22,34:'OUTRA',36:[' G1 ',' ',null,null][i]}));
+ assert.deepEqual(rows.map(TempoCiclo.craneFor),['G1','G1','P2','Sem grua']);
  const c=context([{kind:'tempo',rows}]);
  c.location.hash='#tempo/carga';
  const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.testSearch=route=>{
  location.hash='#tempo/'+route;dateModel='loading';tempoFilters.from=tempoFilters.to=tempoDayFilters.carga.day='2026-12-16';
- tempoFilters.tripSearch=tempoDayFilters.carga.search='a1,a2,a3,a4';tempoFilters.planned=tempoDayFilters.carga.planned='P1';
- baseAudit={sheets:[],params:[],figures:[]};tempoReport();return baseAudit.sheets.find(x=>x.title==='Conferência de IDs').rows;
+ tempoFilters.tripSearch=tempoDayFilters.carga.search='a1,a2,a3,a5';tempoFilters.grua=tempoDayFilters.carga.dimension='G1';
+ baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();return {html,sheets:baseAudit.sheets};
  };const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
- for(const route of ['viagem','carga']){
-  const data=c.window.testSearch(route);
-  assert.equal(data.map(r=>r[5]).join('|'),'Incluída|Incluída|Filtro de grua programada|Nenhum ID correspondente na base ativa.');
-  assert.equal(data[0][3],'G1');
+ for(const route of ['viagem','carga','diario','aderencia','aderenciaDia']){
+  const {html,sheets}=c.window.testSearch(route);
+  assert.match(html,/Grua Carregada/);
+  assert.doesNotMatch(html,/tempo-(operation-)?planned|Grua do painel|Grua programada/i);
+  if(route==='viagem')assert.match(html,/Grua Klabin[\s\S]*grua_programada_klaze/);
+  else assert.doesNotMatch(html,/Grua Klabin|grua_programada_klaze|>P1</);
+  if(!['viagem','carga'].includes(route))continue;
+  const data=sheets.find(x=>x.title==='Conferência de IDs').rows;
+  assert.equal(data.map(r=>r[4]).join('|'),'Incluída|Incluída|Filtro de grua|Nenhum ID correspondente na base ativa.');
+  const sheet=sheets.find(x=>x.title===(route==='viagem'?'Viagens Tempo de Ciclo':'Viagens consolidadas'));
+  assert.equal(sheet.rows.length,2);
+  for(const row of sheet.rows)assert.equal(row[sheet.headers.indexOf('Grua Carregada')],'G1');
+  assert.equal(sheet.rows[0][sheet.headers.indexOf('Grua Klabin')],' G1 ');
+  assert.equal(sheet.rows[0][sheet.headers.indexOf('grua_programada_klaze')],'P1');
  }
 });
