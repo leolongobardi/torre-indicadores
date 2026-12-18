@@ -748,6 +748,7 @@ test('Despachos · histogramas por recorte e mapa de atrasos semanal apenas no p
  const rows=[-61,-60,-30,-10,10,30,60,61,null].map((d,i)=>{
   const r=Array(23).fill(null);
   r[0]=i===8?'2026-12-15':'2026-12-16';r[1]='G';r[2]=r[0]+'T08:00:00';r[3]='X'+i;
+  r[5]=i%2?"Indicada atrasada":"Indicada no prazo";r[11]=i%2?-11:-10;
   r[16]=d===null?null:new Date(Date.parse(r[2]+'Z')+d*60000).toISOString().slice(0,19);return r;
  });
  c.window.items=rows;
@@ -759,8 +760,10 @@ test('Despachos · histogramas por recorte e mapa de atrasos semanal apenas no p
   assert.match(html,/Histograma do desvio/);
   assert.equal(html.includes('Evolução diária dos candidatos'),!d);
   assert.equal(html.includes('Atrasos por dia da semana'),!d);
-  assert.equal(s.find(x=>x.title==='Histograma do desvio').rows.map(r=>r[1]).join(','),'1,1,1,2,1,1,1');
-  if(!d)assert.equal(s.find(x=>x.title==='Atrasos por dia e faixa').rows.find(r=>r[0]==='Quarta'&&r[1]==='08h–11h').join(','),'Quarta,08h–11h,3,8,37.5');
+  assert.equal(s.find(x=>x.title==='Histograma do desvio').rows.map(r=>r.at(-1)).join(','),'0,0,0,1,1,1,1,1,1,0,2,0,0,0,0,0,0');
+  assert.deepEqual(Array.from(s.find(x=>x.title==="Histograma do desvio").rows[10].slice(4)),[1,1,2]);
+  if(!d){const a=s.find(x=>x.title==="Evolução dos candidatos").rows;assert.deepEqual(Array.from(a[1]),["2026-12-16",8,25,25,40,50,50]);assert.deepEqual(Array.from(a[0]),["2026-12-15",1,null,0,0,100,100]);}
+  if(!d)assert.equal(s.find(x=>x.title==='Atrasos por dia e faixa').rows.find(r=>r[0]==='Qua'&&r[1]==='08–11h').join(','),'Qua,08–11h,3,8,37.5');
  }
 });
 test('Consulta por IDs preserva a grua Klabin e explica exclusões parciais na seleção programada',()=>{

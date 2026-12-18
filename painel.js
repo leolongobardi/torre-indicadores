@@ -1384,44 +1384,101 @@ function schedulingProblems(items,order,colors){
 
 }
 // Novas análises dos despachos
-function scheduleInsights(scoped,dailyOnly){
- const buckets=['< −60','−60 a < −30','−30 a < −10','−10 a +10','> 10 a 30','> 30 a 60','> 60'];
- const colors=['#996017','#d7a139','#dfb963','#158259','#db886a','#c35640','#962e31'];
- const hist=buckets.map(()=>0);
- const week=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
- const ranges=['00h–03h','04h–07h','08h–11h','12h–15h','16h–19h','20h–23h'];
- const matrix=week.map(()=>ranges.map(()=>[0,0]));
+function scheduleInsights(scoped,dailyOnly,order,colors){
+ const ratio=(n,d)=>d?100*n/d:null;
+ const take=msg=>'<div class="dispatch-take"><b>Leitura</b> · '+msg+'</div>';
+ const line=(x,y,x2,y2)=>`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="#e1ebe4"/>`;
+ const label=(x,y,value,align='middle',bold=false)=>`<text x="${x}" y="${y}" text-anchor="${align}" font-weight="${bold?700:400}">${text(value)}</text>`;
+ const svg=(w,h,alt,body)=>`<div class="plot-scroll"><svg class="dispatch-svg" viewBox="0 0 ${w} ${h}" style="--plot-min:${w*.78}px" role="img" aria-label="${alt}">${body}</svg></div>`;
+ const buckets=['<−120',...Array.from({length:15},(_,i)=>String(i*20-120)),'≥180'];
+ const hist=buckets.map(()=>Array(5).fill(0)), deviations=[];
+ const week=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+ const ranges=['00–03h','04–07h','08–11h','12–15h','16–19h','20–23h'];
+ const matrix=ranges.map(()=>week.map(()=>[0,0]));
  const days=new Map();
  for(const {r,delta,late,status} of scoped){
-  const counts=days.get(r[0])||[0,0,0,0];
-  days.set(r[0],counts);
-  if(!Number.isFinite(delta)||!Number.isFinite(late)){counts[3]++;continue;}
+  const a=days.get(r[0])||{n:0,arr:0,on:0,score:0,ind:0,timely:0,forecast:0,viable:0};
+  days.set(r[0],a);a.n++;
+  if(r[5]?.trim()){
+   a.ind++;
+   if(!/atras|tardi|fora do prazo/i.test(r[5]))a.timely++;
+  }
+  if(Number.isFinite(r[11])){a.forecast++;if(r[11]>=-10)a.viable++;}
+  if(!Number.isFinite(delta)||!Number.isFinite(late))continue;
   const d=delta<0?delta:Math.max(0,late);
-  hist[d< -60?0:d< -30?1:d< -10?2:d<=10?3:d<=30?4:d<=60?5:6]++;
-  const delayed=status==='Atrasada'||status==='Atraso crítico';
-  counts[delayed?2:status==='No prazo'?0:1]++;
+  deviations.push(d);a.arr++;
+  if(status==='No prazo')a.on++;
+  a.score+=Math.min(100,Math.max(0,2*(60-Math.abs(d))));
+  hist[Math.max(0,Math.min(16,7+Math.floor(d/20)))][order.indexOf(status)]++;
   const day=(new Date(r[0]+'T00:00:00Z').getUTCDay()+6)%7;
-  const cell=matrix[day]?.[Math.floor(Number(r[2].slice(11,13))/4)];
-  if(cell){cell[1]++;if(delayed)cell[0]++;}
+  const cell=matrix[Math.floor(Number(r[2].slice(11,13))/4)]?.[day];
+  if(cell){cell[1]++;if(late>10)cell[0]++;}
  }
- const n=hist.reduce((a,b)=>a+b,0), max=Math.max(1,...hist);
- const histogram=panel('Histograma do desvio',f(n,0)+' chegadas comparáveis · Minutos antes do início (−) ou após o fim (+). Dentro da janela, o desvio é zero.',
-  n?'<div class="plot-scroll"><div class="dispatch-hist">'+hist.map((v,i)=>
-   '<div><b>'+v+' · '+f(100*v/n)+'%</b><i style="height:'+Math.round(124*v/max)+'px;background:'+colors[i]+'"></i><span>'+buckets[i]+'</span></div>').join('')+'</div></div>':note('Sem chegadas comparáveis.'));
- baseSheet('Histograma do desvio',['Desvio min','Chegadas','Percentual'],buckets.map((b,i)=>[b,hist[i],n?100*hist[i]/n:null]));
+ const totals=hist.map(a=>a.reduce((s,v)=>s+v,0)),n=deviations.length;
+ const high=Math.max(1,...totals)*1.1, unit=10**Math.floor(Math.log10(high/4));
+ const tick=Math.max(1,unit*[1,2,5,10].find(k=>k*unit>=high/4));
+ const hy=v=>220-v*206/high;
+ let bars='';
+ for(let v=0;v<=high;v+=tick)bars+=line(38,hy(v),632,hy(v))+label(33,hy(v)+4,v,'end');
+ hist.forEach((counts,i)=>{
+  const cx=38+(i+.5)*594/17;
+  let total=0;
+  counts.forEach((v,j)=>{
+   if(!v)return;
+   const bottom=hy(total);total+=v;
+   bars+=`<rect x="${cx-12.6}" y="${hy(total)}" width="25.2" height="${bottom-hy(total)}" fill="${colors[j]}"><title>${text(buckets[i])} · ${order[j]} · ${v}</title></rect>`;
+  });
+  if(total)bars+=label(cx,hy(total)-3,total,'middle',true);
+  if(i%2===0)bars+=label(cx,234,buckets[i]);
+ });
+ deviations.sort((a,b)=>a-b);
+ const mid=(deviations[Math.floor((n-1)/2)]+deviations[Math.floor(n/2)])/2;
+ const signed=v=>(v>0?'+':'')+min(v);
+ const ontime=hist.reduce((acc,b)=>acc+b[0],0);
+ const avg=mean(deviations);
+ const sd=n?Math.sqrt(deviations.reduce((acc,v)=>acc+(v-avg)**2,0)/n):0;
+ const histogram=panel('Histograma do desvio','Colunas de 20 min. Negativo indica chegada antes da janela.',
+  n?svg(640,250,'Desvio de chegada em minutos',bars)+legend(order.slice(0,5).map((v,i)=>[colors[i],v]))+
+  take('Mediana de '+signed(mid)+' e desvio padrão de '+min(sd)+'. Os desvios vão de '+signed(deviations[0])+' a '+signed(deviations[n-1])+'. '+f(100*ontime/n)+'% das '+n+' chegadas ficaram no prazo.'):note('Sem chegadas comparáveis.'));
+ baseSheet('Histograma do desvio',['Faixa em minutos',...order.slice(0,5),'Chegadas'],hist.map((a,i)=>[i&&i<16?buckets[i]+' a < '+(i*20-100):buckets[i],...a,totals[i]]));
  if(dailyOnly)return histogram;
- const labels=['No prazo','Antecipados','Atrasados','Sem dados'];
- const series=[...days].sort(([a],[b])=>a.localeCompare(b));
- baseSheet('Evolução dos candidatos',['Dia',...labels,'Total'],series.map(([d,c])=>[d,...c,c.reduce((a,b)=>a+b,0)]));
- const evolution=panel('Evolução diária dos candidatos','Cada agendamento representa um candidato. O total inclui os que ainda não têm chegada comparável.',
-  labeledBars(series.map(([day,c])=>[iso(day),c]),['#158259','#ca942c','#b94c39','#758696'],labels,null,{cell:66}));
- const cell=([late,total])=>total?'<span class="dispatch-heat" style="background:hsl(9 65% '+(97-59*late/total)+'%);color:'+(late/total>.58?'white':'#432118')+'">'+f(100*late/total,0)+'% <small>'+late+' / '+total+'</small></span>':'—';
- const sumPairs=list=>list.reduce(([a,b],[x,y])=>[a+x,b+y],[0,0]);
- const totals=ranges.map((_,i)=>sumPairs(matrix.map(row=>row[i])));
- baseSheet('Atrasos por dia e faixa',['Dia da semana','Hora da janela','Atrasos','Comparáveis','% atrasos'],matrix.flatMap((row,i)=>row.map(([a,b],j)=>[week[i],ranges[j],a,b,b?100*a/b:null])));
- const heat=panel('Atrasos por dia da semana e faixa de horário','Hora de início da janela · Atrasos acima de 10 min após o fim da janela / chegadas comparáveis. Quanto mais vermelho, maior a taxa. Traço indica ausência de dados.',
-  table(['Dia',...ranges,'Total'],[...matrix,totals].map((row,i)=>[week[i]||'Total',...row.map(cell),cell(sumPairs(row))]),'dispatch-grid'));
- return evolution+histogram+heat;
+ const names=['A · Aderência atual','B · Viagem no prazo','C · Índice de pontualidade','E · Indicação no momento','F · Indicação viável'];
+ const palette=['#7a899b','#087956','#234e66','#b26729','#6d5cae'];
+ const series=[...days].sort(([a],[b])=>a.localeCompare(b)).map(([day,a])=>[day,a.n,ratio(a.on,a.arr),ratio(a.on,a.n),a.score/a.n,ratio(a.timely,a.ind),ratio(a.viable,a.forecast)]);
+ baseSheet('Evolução dos candidatos',['Dia','Agendamentos',...names],series);
+ const width=Math.max(1100,60+series.length*54),x=i=>46+(i+.5)*(width-60)/series.length,y=v=>264-2.5*v;
+ let curves=label(46,290,'% ou pontos','start');
+ for(let v=0;v<=100;v+=20)curves+=line(46,y(v),width-14,y(v))+label(40,y(v)+4,v,'end');
+ series.forEach(([day],i)=>{curves+=label(x(i),282,iso(day));});
+ names.forEach((name,k)=>{
+  let path='',points='',connected=false;
+  series.forEach((row,i)=>{
+   const v=row[k+2];
+   if(v==null){connected=false;return;}
+   path+=(connected?' L':' M')+x(i)+','+y(v);connected=true;
+   points+=`<circle cx="${x(i)}" cy="${y(v)}" r="3.6" fill="${row[1]<10?'white':palette[k]}" stroke="${palette[k]}" stroke-width="1.6"><title>${name} · ${iso(row[0])} · ${f(v)} · n=${row[1]}</title></circle>`;
+  });
+  if(path)curves+=`<path d="${path}" fill="none" stroke="${palette[k]}" stroke-width="2" ${k?'':'stroke-dasharray="5 4"'}/>`+points;
+ });
+ const low=series.filter(r=>r[1]<10).map(r=>iso(r[0]));
+ const evolution=panel('Evolução diária dos candidatos','Cada linha representa um indicador de 0 a 100. Pontos vazios indicam menos de 10 agendamentos.',
+  series.length?svg(width,300,'Evolução diária dos cinco indicadores',curves)+legend(names.map((v,i)=>[palette[i],v]))+
+  take('A considera apenas chegadas comparáveis. B inclui todos os agendamentos. '+(low.length?'Interprete com cautela os dias com pouca amostra ('+low.join(', ')+').':'Todos os dias exibidos têm pelo menos 10 agendamentos.'))+
+  '<details><summary>Como calcular os indicadores</summary><p>A e B dividem as viagens no prazo pelas chegadas comparáveis e pelo total agendado, respectivamente. C dá 100 pontos até 10 min de desvio, cai linearmente até zero aos 60 min e atribui zero às viagens sem chegada. E mede a parcela das indicações sem atraso entre as classificadas. F mede a parcela com sobra prevista de pelo menos −10 min entre as que têm previsão.</p></details>':note('Nenhum agendamento no recorte.'));
+ let peak=null;
+ const cells=matrix.map((row,i)=>'<tr><td>'+ranges[i]+'</td>'+row.map(([a,b],j)=>{
+  if(!b)return '<td>–</td>';
+  const rate=a/b,p=Math.min(rate/.8,1),stops=[[242,247,242],[239,179,112],[169,58,58]],k=p<.5?0:1;
+  const rgb=stops[k].map((v,t)=>Math.round(v+(stops[k+1][t]-v)*(2*p-k)));
+  if(b>=5&&(!peak||peak.rate<rate))peak={rate,a,b,i,j};
+  return `<td class="hc" style="background:rgb(${rgb});color:${rate>.55?'#fff':'#1c2b25'};opacity:${b<5?.45:1}" title="${week[j]} ${ranges[i]} · ${a} atrasos em ${b}">${f(rate*100,0)}%<small>n=${b}</small></td>`;
+ }).join('')+'</tr>').join('');
+ baseSheet('Atrasos por dia e faixa',['Dia da semana','Hora da janela','Atrasos','Comparáveis','% atrasos'],matrix.flatMap((row,i)=>row.map(([a,b],j)=>[week[j],ranges[i],a,b,ratio(a,b)])));
+ const heat=panel('Atrasos por dia da semana e faixa de horário','% de chegadas atrasadas (&gt;10 min) na janela agendada.',
+  '<div class="tablewrap"><table class="heat dispatch-grid"><thead><tr><th>Faixa</th>'+week.map(w=>'<th>'+w+'</th>').join('')+'</tr></thead><tbody>'+cells+'</tbody></table></div>'+
+  '<div class="dispatch-scale">0% <i></i> 80%+ · Células mais claras têm menos de 5 viagens.</div>'+
+  take(peak?'Maior taxa entre faixas com pelo menos 5 viagens · '+week[peak.j]+' '+ranges[peak.i]+' com '+f(peak.rate*100)+'% ('+peak.a+' de '+peak.b+').':'Nenhuma faixa com pelo menos 5 viagens no recorte.'));
+ return evolution+'<div class="cycle-periods paired dispatch-pair">'+histogram+heat+'</div>';
 }
 function scheduleReport(dailyOnly=false){
  const {filters:scheduleFilters,table:scheduleTableFilters}=scheduleViews[dailyOnly?'agendamentoDia':'agendamento'];
@@ -1566,7 +1623,7 @@ function scheduleReport(dailyOnly=false){
  const abbreviationLegend=dailyOnly?'<p class="note schedule-abbrev"><strong>Abreviações de Agendamentos e realização</strong> '+labels.map((label,i)=>
   label===fullLabels[i]?'':text(label)+' = '+text(fullLabels[i])).filter(Boolean).join(' · ')+'</p>':'';
  return header+controls+summary+note('Na chegada e na saída, até 10 min de desvio ficam no prazo. Acima de 60 min, o desvio é crítico. A aderência considera as chegadas com horário real e janela comparável.')+
-  arrivalPlots+scheduleInsights(scoped,dailyOnly)+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
+  arrivalPlots+scheduleInsights(scoped,dailyOnly,order,colors)+topCharts+'<div class="cycle-periods paired">'+rank('Atrasos por prefixo','Prefixo',prefixes)+rank('Atrasos por horário agendado','Horário da janela',hours)+
   indicationPie+topPanel('Top 5 saídas atrasadas',topDepartures,'departure')+'</div>'+
   panel('Aderência por dia','',table(['Dia','Agendamentos',...order,'Aderência'],daily))+timing+
   panel('Agendamentos e realização','Desvio negativo indica chegada ou saída antecipada. Sobra prevista negativa indica margem de tempo informada na fonte.',tableControls+tables+pager+colorLegend)+panel('Cargas sem registro (Não foi possível registrar o carregamento)','',missingTable)+abbreviationLegend+upload;
