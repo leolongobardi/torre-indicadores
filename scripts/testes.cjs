@@ -735,7 +735,7 @@ test('Datas invertidas, exportação do dia e busca parcial por IDs Klaze e Maxt
   assert.equal(data.rows.length,3);
   assert.equal(data.rows.reduce((s,r)=>s+r[0],0)/3,avg);
   assert.equal(data.rows[1][1],20);
-  assert.ok(html.includes('Tempo de campo (med)</span><strong>'+avg+',0 min'));
+  assert.ok(html.includes('Tempo de campo (med)</span><strong>'+avg+',00 min'));
  }
  const result=c.window.inspect('viagem','ABC1, max2','model2');
  assert.match(result.html,/data-change="tempo-tripSearch"/);
@@ -794,4 +794,36 @@ test('Grua Carregada é o único filtro e preserva a origem em Por viagem e no E
   assert.equal(sheet.rows[0][sheet.headers.indexOf('Grua Klabin')],' G1 ');
   assert.equal(sheet.rows[0][sheet.headers.indexOf('grua_programada_klaze')],'P1');
  }
+});
+
+test('O cartão e o Excel de T2 usam as mesmas chegadas válidas, com peso igual por dia no modelo 2',()=>{
+ const rows=[[1,'A',20,10],[1,'A',20,10],[1,'B',30,null],[1,'C',4,null],[2,'D',15,5]].map(([day,cm,load,tie],i)=>{
+  const date='2026-12-0'+day;
+  return Object.assign(Array(38).fill(null),{0:date,1:'id'+i,2:'m'+i,3:date+'T01:00:00',4:'G',5:cm,20:date+'T06:36:00',22:load,25:tie});
+ });
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.testT2=(route,method,to)=>{
+  location.hash='#tempo/'+route;dateModel='loading';tempoFilters.method=method;
+  tempoFilters.from=tempoDayFilters.carga.day='2026-12-01';tempoFilters.to=to;
+  baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();
+  return {html,sheet:baseAudit.sheets.find(x=>x.title===(route==='carga'?'Viagens consolidadas':'Viagens Tempo de Ciclo'))};
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const [method,expected] of [['trip',30],['model2',35]])for(const route of ['carga','viagem']){
+  const {html,sheet}=c.window.testT2(route,method,'2026-12-01');
+  const col=sheet.headers.indexOf('T2 para média do painel (min)');
+  const vals=sheet.rows.map(r=>r[col]).filter(Number.isFinite);
+  assert.equal(vals.length,2);
+  assert.equal(vals.reduce((a,b)=>a+b,0)/2,expected);
+  assert.ok(html.includes(expected+',00 min'));
+  if(route==='viagem'){
+   assert.equal(sheet.rows.length,4);
+   assert.match(html,/chegada duplicada/);
+   assert.match(html,/sem duração válida/);
+  }
+ }
+ const {sheet,html}=c.window.testT2('viagem','model2','2026-12-02');
+ const vals=sheet.rows.map(r=>r[sheet.headers.indexOf('T2 para média do painel (min)')]).filter(Number.isFinite);
+ assert.equal(vals.reduce((a,b)=>a+b,0)/vals.length,27.5);
+ assert.match(html,/27,50 min/);
 });

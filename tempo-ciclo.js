@@ -116,6 +116,17 @@ const TempoCiclo=(()=>{
   const totals=groups.map(row=>row.reduce((total,v,i)=>total+(Number.isFinite(v)?v*items.length/counts[i]:0),0));
   return {counts,totals};
  }
+ // Distribui a contribuição de cada dia entre suas viagens, mantendo peso igual por dia.
+ function fieldContributions(valid,method){
+  if(method!=='model2')return new Map(valid.map(t=>[t,t.time[1]]));
+  const days=group(valid,t=>t.day), values=new Map();
+  for(const list of days.values()){
+   const {totals}=fieldWeights(list.map(t=>parts(t.rows)));
+   const scale=valid.length/(days.size*list.length);
+   list.forEach((t,i)=>values.set(t,totals[i]*scale));
+  }
+  return values;
+ }
  function records(sources){
   const wide=sources.filter(s=>s.kind==='tempo'&&s.rows[0]?.length>=36);
   if(wide.length)return [...new Map(wide.flatMap(s=>s.rows.map(r=>[r[1].toLowerCase(),r]))).values()].map(chronological);
@@ -169,6 +180,8 @@ const TempoCiclo=(()=>{
  function summarize(all,required,method){
   const selected=all.filter(trip=>required.every(step=>!trip.missing.includes(step)));
   const identified=selected.filter(trip=>trip.id);
+  const fieldTrips=identified.filter(t=>!t.fieldReason&&Number.isFinite(t.time[1]));
+  const contributions=fieldContributions(fieldTrips,method);
   const operations=new Map();
   for(const trip of selected){
    for(const row of trip.rows){
@@ -185,16 +198,17 @@ const TempoCiclo=(()=>{
   const processCycle=processSteps.every(Number.isFinite)?add(processSteps):null;
   const tripCycle=average(identified.map(t=>t.cycle));
   const means=steps.map((_,i)=>average(identified.map(t=>t.time[i])));
+  means[1]=average([...contributions.values()]);
   let cycle=tripCycle;
   if(method==='model2'){
-   means[1]=model2(identified);
+
    const complete=identified.filter(t=>t.cycle!=null);
    cycle=average([...group(complete,t=>t.day).values()].map(list=>{
     const field=model2(list);
     return field==null?null:average(list.map(t=>t.time[0]+t.time[2]+t.time[3]))+field;
    }));
   }
-  return {selected,ids:all.filter(t=>t.id).length,complete:all.filter(t=>t.id&&!t.missing.length).length,selectedIds:identified.length,
+  return {selected,fieldTrips,contributions,ids:all.filter(t=>t.id).length,complete:all.filter(t=>t.id&&!t.missing.length).length,selectedIds:identified.length,
    noId:selected.length-identified.length,steps:method==='process'?processSteps:means,
    cycle:method==='process'?processCycle:cycle,estimate:average(identified.map(t=>t.estimate)),
    cycleDelta:method==='model2'?cycle!=null&&identified.some(t=>t.cycle!=null&&t.estimate!=null)?cycle-average(identified.filter(t=>t.cycle!=null).map(t=>t.estimate)):null:method==='process'?null:average(identified.map(t=>t.cycle!=null&&t.estimate!=null?t.cycle-t.estimate:null)),
