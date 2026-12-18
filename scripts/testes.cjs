@@ -829,3 +829,30 @@ test('O cartão e o Excel de T2 usam as mesmas chegadas válidas, com peso igual
  assert.deepEqual(Array.from(vals).sort(),[20,30,30]);
  assert.match(html,/25,00 min/);
 });
+
+test('Caminhões por hora e grua respeita cortes, prefixos únicos, virada de dia e exportação',()=>{
+ const day='2026-12-16', at=t=>day+'T'+t+':00';
+ const rows=[
+  ['A','00:00','04:00'],['A','01:10','02:00'],['B','02:46','04:15'],
+  ['C','02:45','03:14'],['D','02:46','03:15'],['E','23:00','00:16'],
+  ['F','02:46','03:14'],['G','02:46','04:00']
+ ].map(([prefix,start,end],i)=>Object.assign(Array(38).fill(null),{
+  0:day,1:'i'+i,2:'m'+i,3:at('00:00'),4:i===7?'G2':'G1',5:prefix,
+  17:at(start),18:prefix==='E'?'2026-12-17T00:16:00':at(end),19:20
+ }));
+ rows.push(Object.assign(Array(38).fill(null),{0:'2026-12-15',1:'prev',2:'m8',3:'2026-12-15T22:00:00',4:'G1',5:'Z',20:'2026-12-15T23:59:00',21:at('00:19'),22:20}));
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.truckTest=(dimension,search)=>{
+  dateModel='loading';Object.assign(tempoDayFilters.carga,{day:'2026-12-16',dimension,search});
+  baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();
+  return {html,sheet:baseAudit.sheets.find(x=>x.title==='Caminhões por hora e grua')};
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const {html,sheet}=c.window.truckTest('','');
+ assert.ok(html.indexOf('Caminhões por hora e grua')>html.indexOf('Gruas por tempo de campo'));
+ assert.equal(sheet.headers.length,26);
+ assert.deepEqual(Array.from(sheet.rows[0]),['G1',2,1,2,3,2,...Array(18).fill(0),1,11]);
+ assert.deepEqual(Array.from(sheet.rows[1].slice(0,6)),['G2',0,0,0,1,1]);
+ assert.equal(c.window.truckTest('G2','').sheet.rows.length,1);
+ assert.deepEqual(Array.from(c.window.truckTest('G1','i0').sheet.rows[0].slice(1,7)),[1,1,1,1,1,0]);
+});
