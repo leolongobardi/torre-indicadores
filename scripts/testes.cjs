@@ -906,10 +906,10 @@ test('Despachos usa tolerância inclusiva de 15 min nas chegadas e preserva 10 m
 test('T4 diário exclui extremos, mantém os limites e separa o dia do histórico de saturação',()=>{
  const rows=[14,15,60,90,91,95,100,115,240,241,70,70,70].map((v,i)=>{
   const d=i<10?'2026-12-20':'2026-12-'+(i+6);
-  return Object.assign(Array(41).fill(null),{0:d,1:'id'+i,2:'m'+i,3:d+'T00:00:00',6:'JSL-'+i,7:'VTR01',29:d+'T09:13:00',31:v,37:'MA01',38:'Floresta',40:i===8?'OUT':null});
+  return Object.assign(Array(41).fill(null),{0:d,1:'id'+i,2:'m'+i,3:d+'T00:00:00',6:'JSL-'+i,7:'VTR01',29:d+'T09:13:00',30:i===9?'2026-12-21T00:03:00':null,31:v,37:'MA01',38:'Floresta',40:i===8?'OUT':null});
  });
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
- const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.run=(min,max)=>{yardLimits=[min,max];baseAudit={sheets:[],params:[],figures:[]};return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]};const loadOptions=`);
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.run=(min,max,mode='excluir')=>{tempoDayFilters.descarga.outliers=mode;yardLimits=[min,max];baseAudit={sheets:[],params:[],figures:[]};return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]};const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
  const [html,s]=c.window.run(15,240);
  assert.match(html,/MA01 · 09h · 8 veículos/);
@@ -917,9 +917,24 @@ test('T4 diário exclui extremos, mantém os limites e separa o dia do históric
  assert.match(html,/Viagens dentro da meta<\/span><strong>25,0%/);
  assert.match(html,/Viagens acima de 90 min<\/span><strong>5/);
  assert.match(html,/Nº registros outliers<\/span><strong>2/);
- assert.deepEqual(Array.from(s['Top 05 descargas ofensores'],r=>r[4]),[180,55,40,35,31]);
+ assert.deepEqual(Array.from(s['Top 05 descargas ofensores'],r=>r[5]),[180,55,40,35,31]);
  assert.equal(s['Saturação do pátio'].length,4);
  assert.equal(s['Quadrante por transportador'].find(r=>r[0]==='JSL')[1],7);
  assert.equal(s['Descarga T4'].length,10);
  assert.equal(c.window.run(15,90)[1]['Top 05 descargas ofensores'].length,1);
+ assert.match(html,/Outliers T4.*Excluir outliers.*Incluir outliers/);
+ assert.match(html,/Muito volume e lento: prioridade/);
+ assert.match(html,/Pouco volume e rápido/);
+ assert.match(html,/NOTA · Parâmetros e cálculos[\s\S]*Outliers excluídos/);
+ assert.equal(s['Descarga T4'].filter(r=>r.at(-1)).length,8);
+ const [all,x]=c.window.run(15,240,'incluir');
+ assert.match(all,/MA01 · 09h · 10 veículos/);
+ assert.match(all,/Nº registros outliers<\/span><strong>2/);
+ assert.match(all,/Outliers incluídos/);
+ assert.match(all,/21\/12 00:03/);
+ assert.equal(x['Descarga T4'].filter(r=>r.at(-1)).length,10);
+ assert.equal(x['Top 05 descargas ofensores'][0][3],'2026-12-21T00:03:00');
+ assert.equal(x['Quadrante por transportador'].find(r=>r[0]==='JSL')[1],9);
+ assert.ok(x['Saturação do pátio'].some(r=>r[2]===10));
+ assert.match(c.window.run(20,100)[0],/20 a 100 min/);
 });

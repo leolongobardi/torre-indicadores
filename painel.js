@@ -1342,7 +1342,7 @@ function tempoConfig(){
  panel('Limites por apontamento','Minutos. Os limites são inclusivos. Deixe em branco para remover um limite.',
  table(['Etapa','Mínimo','Máximo'],rules.map((pair,i)=>[fieldNames[i],...pair.map((v,j)=>limit(v,fieldNames[i]+(j?' máximo':' mínimo')))])))+
  '</article><article class="source-box source-max"><div class="source-label"><strong>02 · Descarga T4</strong></div>'+
- panel('Outliers de descarga','Tempos abaixo do mínimo ou acima do máximo ficam fora dos indicadores. Os dois limites contam como válidos.',
+ panel('Outliers de descarga','Tempos fora da faixa são outliers. No relatório, escolha se devem entrar no cálculo. Os dois limites são inclusivos.',
  '<div class="filters">'+t4+'</div><p class="note">A meta de desempenho é de '+min(dropGoal)+'. Os limites de outliers não alteram a meta.</p>')+
  '</article><article class="source-box source-legacy"><div class="source-label"><strong>03 · Cadastro de gruas</strong></div>'+
  panel('Gruas · Tipo e modal','A Grua Carregada define o tipo e o modal. MA inicia como Pátio. As demais iniciam como Campo.',
@@ -1375,7 +1375,7 @@ async function saveTempo(button){
 }
 function tempoDocs(){
  return heading('Documentação','Tempo de Ciclo','')+
- panel('Descarga diária · T4','Limites e agrupamentos', '<p>O T4 válido inclui de '+yardLimits[0]+' a '+yardLimits[1]+' min. O painel separa os outliers e mantém no Excel a situação de cada viagem. Um início sem duração conta apenas para chegadas. O excesso soma apenas minutos acima da meta de '+min(dropGoal)+'.</p><p>O código do pátio vem de Destino_SMART. Sem código, usamos a origem informada. O quadrante considera as viagens válidas do dia e identifica o transportador pela coluna própria ou pelas letras iniciais do prefixo. A curva agrupa as horas por volume de chegadas nos últimos 30 dias até o dia escolhido, com pelo menos três horas por volume para a linha de médias.</p>')+
+ panel('Descarga diária · T4','Limites e agrupamentos', '<p>O intervalo de referência do T4 vai de '+yardLimits[0]+' a '+yardLimits[1]+' min. O filtro permite incluir ou excluir outliers. O Excel indica quais viagens entram na média. Um início sem duração conta apenas para chegadas. O excesso soma apenas minutos acima da meta de '+min(dropGoal)+'.</p><p>O código do pátio vem de Destino_SMART. Sem código, usamos a origem informada. O quadrante considera as viagens válidas do dia e identifica o transportador pela coluna própria ou pelas letras iniciais do prefixo. A curva agrupa as horas por volume de chegadas nos últimos 30 dias até o dia escolhido, com pelo menos três horas por volume para a linha de médias.</p>')+
  panel('Cálculo vigente do T2','Tempo de campo','<p>O T2 é a soma das etapas válidas da própria viagem. Os PDFs abaixo são históricos e descrevem fórmulas anteriores. Use esta página para conferir o cálculo atual.</p>')+
  panel('T2 · Comparação OLD e NEW','PDF  ·  1 página A4',
   '<p>Confira seis linhas do Excel e veja como a fila crítica e os divisores alteram a média das 31 viagens do exemplo.</p>',
@@ -2045,9 +2045,22 @@ function yardOrigin(r){
 }
 const carrierCode=r=>r[40]?.trim()||normalizeFleet(r[6]||r[5]).match(/^[A-Z]+/)?.[0]||'Sem identificação';
 const yardValid=r=>Number.isFinite(r[31])&&r[31]>=yardLimits[0]&&r[31]<=yardLimits[1];
-function yardInsights(valid,rows,day,site){
+function yardNote(day,site,include,count,used,missing){
+ const [lo,hi]=yardLimits;
+ const label=dateModels.find(([key])=>key===dateModel)[1];
+ return panel('NOTA · Parâmetros e cálculos',dateBr(day)+' · '+label+' · '+text(site||'Todos os destinos')+' · '+(include?'Outliers incluídos':'Outliers excluídos'),
+  `<div class="load-note">
+   <p><b>Tempo de descarga.</b> Usamos o tempo decorrido do T4 no Maxtrack. A faixa de referência vai de ${lo} a ${hi} min, incluindo os dois limites. O card de outliers mostra quantas viagens ficaram fora dessa faixa, mesmo quando elas entram no cálculo.</p>
+   <p><b>Base do dia.</b> ${used} viagens na média · ${count} outliers ${include?'incluídos':'excluídos'} · ${missing} sem duração. O T4 médio é a soma dos tempos considerados dividida pelo número de viagens consideradas. Registros sem duração e com início entram apenas nas contagens de chegada.</p>
+   <p><b>Meta de ${min(dropGoal)}.</b> O percentual dentro da meta divide as viagens com T4 menor ou igual à meta pelas viagens consideradas. Os cartões acima da meta e acima de 90 min usam limites estritos. Horas perdidas = soma dos excessos positivos em minutos ÷ 60. O Top 5 ordena as viagens pelo excesso e mostra o início e o fim registrados no T4.</p>
+   <p><b>Chegadas.</b> A hora é a do início do T4. O mapa conta chegadas por destino. O pico conta veículos distintos por origem e hora, usando o ID se faltar identificação. O código do pátio vem de Destino_SMART ou da origem informada. O efeito comboio agrupa chegadas no mesmo destino nos 45 minutos anteriores, incluindo as simultâneas.</p>
+   <p><b>Saturação.</b> A curva usa até 30 dias encerrados no dia selecionado e respeita o filtro de outliers. Cada ponto mostra o T4 médio de uma hora na origem escolhida. A linha reúne volumes observados em pelo menos três horas.</p>
+   <p><b>Transportadores.</b> Cada bolha representa um transportador no dia. As linhas separam o volume médio por transportador e o T4 médio das viagens. Quanto maior a bolha, maior a soma de horas perdidas. Sem transportador informado, usamos as letras iniciais do prefixo.</p>
+  </div>`);
+}
+function yardInsights(valid,rows,day,site,accept){
  const start=new Date(Date.parse(day+'T00:00:00Z')-29*86400000).toISOString().slice(0,10);
- const history=rows.filter(r=>r[0]>=start&&r[0]<=day&&r[29]&&yardValid(r)&&(!site||(r[37]||'Sem destino')===site));
+ const history=rows.filter(r=>r[0]>=start&&r[0]<=day&&r[29]&&accept(r)&&(!site||(r[37]||'Sem destino')===site));
  const origins=[...new Set(history.map(yardOrigin))].sort();
  const selected=tempoDayFilters.descarga.sat;
  const origin=origins.includes(selected)?selected:origins[0];
@@ -2056,11 +2069,11 @@ function yardInsights(valid,rows,day,site){
  const cross=line.find(p=>p.v>dropGoal);
  const carriers=[...group(valid,carrierCode)].map(([id,g])=>({id,n:g.length,v:mean(series(g,31)),lost:g.reduce((a,r)=>a+Math.max(0,r[31]-dropGoal),0)/60,p:100*g.filter(r=>r[31]>dropGoal).length/g.length})).sort((a,b)=>b.lost-a.lost||b.n-a.n);
  const top=valid.filter(r=>r[31]>dropGoal).sort((a,b)=>b[31]-a[31]).slice(0,5);
- const offenders=top.map(r=>[r[6]||r[5]||'—',yardOrigin(r),r[29],r[31],r[31]-dropGoal,r[1]]);
+ const offenders=top.map(r=>[r[6]||r[5]||'—',yardOrigin(r),r[29],r[30],r[31],r[31]-dropGoal,r[1]]);
  if(baseAudit){
   baseSheet('Saturação do pátio',['Origem','Início da hora','Chegadas','T4 médio min'],cells.map(c=>[origin,c.stamp+':00:00',c.n,c.v]));
   baseSheet('Quadrante por transportador',['Transportador','Viagens','T4 médio min','Horas perdidas','% acima da meta'],carriers.map(c=>[c.id,c.n,c.v,c.lost,c.p]));
-  baseSheet('Top 05 descargas ofensores',['Prefixo','Origem','Início','T4 min','Excesso min','ID'],offenders);
+  baseSheet('Top 05 descargas ofensores',['Prefixo','Origem','Início','Fim','T4 min','Excesso min','ID'],offenders);
  }
  const txt=(x,y,v,anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}">${text(v)}</text>`;
  const rule=(x,y,x2,y2,color='#deebe5')=>`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-dasharray="5 4"/>`;
@@ -2068,9 +2081,10 @@ function yardInsights(valid,rows,day,site){
   if(!data.length)return note('Sem dados válidos para esta análise.');
   const maxN=Math.max(...data.map(c=>c.n)),step=Math.max(1,Math.ceil(maxN/8));
   const maxX=Math.ceil(maxN/step)*step;
-  const low=sat?0:Math.max(0,Math.floor((Math.min(...data.map(c=>c.v))-5)/5)*5);
+  const lowest=Math.min(...data.map(c=>c.v));
+  const low=sat?Math.min(0,Math.floor(lowest)):Math.floor((lowest-5)/5)*5;
   const dy=Math.max(1,Math.ceil((Math.max(...data.map(c=>c.v),sat?dropGoal:0)-low+(sat?0:5))/5));
-  const X=n=>50+662*n/maxX,Y=v=>268-210*(v-low)/(5*dy);
+  const X=n=>50+662*n/maxX,Y=v=>sat?268-210*(v-low)/(5*dy):238-168*(v-low)/(5*dy);
   let svg=txt(5,16,'T4 médio (min)','start')+txt(380,328,sat?'Chegadas por hora':'Viagens no dia');
   for(let i=0;i<=5;i++){
    const v=low+dy*i;
@@ -2085,7 +2099,9 @@ function yardInsights(valid,rows,day,site){
    if(cross)svg+=rule(X(cross.n),Y(cross.v),X(cross.n),268,'#b83e32')+txt(X(cross.n),39,cross.n+'/h');
   }else{
    const avgN=mean(data.map(r=>r.n)),avgM=mean(series(valid,31));
-   svg+=rule(X(avgN),31,X(avgN),282,'#688376')+rule(50,Y(avgM),746,Y(avgM),'#688376');
+   svg+='<g font-weight="700" fill="#94440f">'+txt(745,28,'Muito volume e lento: prioridade','end')+'</g>'+
+    '<g font-weight="700" fill="#195f72">'+txt(50,281,'Pouco volume e rápido','start')+'</g>';
+   svg+=rule(X(avgN),36,X(avgN),261,'#688376')+rule(50,Y(avgM),746,Y(avgM),'#688376');
    const positions=[];
    for(const c of data){
     const x=X(c.n),y=Y(c.v),size=7+21*Math.sqrt(c.lost/(data[0].lost||1));
@@ -2093,7 +2109,7 @@ function yardInsights(valid,rows,day,site){
     svg+=`<circle cx="${x}" cy="${y}" r="${size}" fill="${c.v>avgM?'#d78b41':'#4389ac'}" fill-opacity=".72" stroke="white"><title>${tip}</title></circle>`;
     const label=c.id.length>10?c.id.slice(0,9)+'…':c.id;
     const lx=Math.min(706,Math.max(82,x));
-    const ly=Array.from({length:30},(_,i)=>y+4+(i%2?1:-1)*Math.ceil(i/2)*16).find(v=>v>31&&v<283&&positions.every(([a,b])=>Math.abs(lx-a)>77||Math.abs(v-b)>15));
+    const ly=Array.from({length:30},(_,i)=>y+4+(i%2?1:-1)*Math.ceil(i/2)*16).find(v=>v>43&&v<260&&positions.every(([a,b])=>Math.abs(lx-a)>77||Math.abs(v-b)>15));
     if(ly){positions.push([lx,ly]);if(Math.abs(ly-y)>12)svg+=rule(x,y,lx,ly-4,'#536960');}
     c.label=ly?txt(lx,ly,label):'';
    }
@@ -2109,8 +2125,8 @@ function yardInsights(valid,rows,day,site){
   draw(carriers,false)+legend([['#d78b41','Acima do T4 médio'],['#4389ac','Até o T4 médio'],['#688376','Médias de volume e T4']])+
   (carriers.length?note((carriers[0].lost?'Maior excesso · '+text(carriers[0].id)+' · '+f(carriers[0].lost,2)+' h. ':'Sem excesso no dia. ')+(valid.some(r=>!r[40])?'Na ausência de transportador, usamos as letras iniciais do prefixo.':'')):''));
  return '<div class="yard-pair t4-pair">'+sat+quad+'</div>'+panel('Top 05 descargas ofensores','Maiores excessos acima de '+min(dropGoal)+' no dia.',
-  offenders.length?table(['Prefixo','Origem','Início','T4','Excesso','Excesso relativo'],offenders.map(([pf,o,start,v,loss,id])=>[
-   '<strong title="'+text(id)+'">'+text(pf)+'</strong>',text(o),start?iso(start.slice(0,10))+' '+start.slice(11,16):'—',min(v),'+'+min(loss),'<div class="yard-track"><i style="background:#b83e32;width:'+100*loss/offenders[0][4]+'%"></i></div>'
+  offenders.length?table(['Prefixo','Origem','Início','Fim','T4','Excesso','Excesso relativo'],offenders.map(([pf,o,start,end,v,loss,id])=>[
+   '<strong title="'+text(id)+'">'+text(pf)+'</strong>',text(o),start?iso(start.slice(0,10))+' '+start.slice(11,16):'—',end?iso(end.slice(0,10))+' '+end.slice(11,16):'—',min(v),'+'+min(loss),'<div class="yard-track"><i style="background:#b83e32;width:'+100*loss/offenders[0][4]+'%"></i></div>'
   ])):note('Nenhuma viagem válida acima da meta.'));
 }
 function dailyYard(header){
@@ -2123,24 +2139,27 @@ function dailyYard(header){
  const daily=rows.filter(r=>r[0]===day);
  const sites=[...new Set(daily.map(destination))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
  const site=sites.includes(tempoDayFilters.descarga.dimension)?tempoDayFilters.descarga.dimension:'';
+ const include=tempoDayFilters.descarga.outliers==='incluir';
+ const accept=r=>include?Number.isFinite(r[31]):yardValid(r);
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,days.map(d=>[d,dateBr(d)]))+
+  select('tempo-operation-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']])+
   (daily.some(r=>r[37])?select('tempo-operation-dimension','Destino',site,[['','Todos'],...sites.map(n=>[n,n])]):'')+'</div>';
  const list=daily.filter(r=>!site||destination(r)===site).sort((a,b)=>(a[29]||'Z').localeCompare(b[29]||'Z'));
  const origin=yardOrigin;
  const numeric=list.filter(r=>Number.isFinite(r[31]));
- const valid=numeric.filter(yardValid);
- const excluded=numeric.length-valid.length;
+ const valid=numeric.filter(accept);
+ const outlierCount=numeric.filter(r=>!yardValid(r)).length;
  const within=valid.filter(r=>r[31]<=dropGoal).length;
  const over=valid.filter(r=>r[31]>dropGoal);
- const cards=kpis([['Tempo med. descarga',min(mean(series(valid,31)))],['Nº de registros',f(valid.length,0),'Válidos'],['Nº registros outliers',f(excluded,0),'Fora de '+yardLimits.join(' a ')+' min'],
+ const cards=kpis([['Tempo med. descarga',min(mean(series(valid,31)))],['Nº de registros',f(valid.length,0),'Considerados'],['Nº registros outliers',f(outlierCount,0),(include?'Incluídos':'Excluídos')+' · Fora de '+yardLimits.join(' a ')+' min'],
   ['Viagens dentro da meta',valid.length?f(100*within/valid.length)+'%':'—',within+' de '+valid.length],['Nº de registros > meta',f(over.length,0)],['Viagens acima de 90 min',f(valid.filter(r=>r[31]>90).length,0)],['Horas perdidas',f(over.reduce((s,r)=>s+r[31]-dropGoal,0)/60)+' h']]);
  const timed=valid.filter(r=>r[29]);
  const withHour=group(timed,r=>Number(r[29].slice(11,13)));
  const hours=Array.from({length:24},(_,i)=>i);
  const bins=hours.map(h=>withHour.get(h)||[]);
  const stamp=v=>v?dateBr(v.slice(0,10))+' '+v.slice(11,19):'—';
- const detail=list.map(r=>[r[1],r[6]||r[5],r[29],r[30],r[31],destination(r),origin(r),r[7],r[39],carrierCode(r),!Number.isFinite(r[31])?'Sem duração':yardValid(r)?'Válido':'Outlier']);
- const arrivals=list.filter(r=>r[29]&&(!Number.isFinite(r[31])||yardValid(r)));
+ const detail=list.map(r=>[r[1],r[6]||r[5],r[29],r[30],r[31],destination(r),origin(r),r[7],r[39],carrierCode(r),!Number.isFinite(r[31])?'Sem duração':yardValid(r)?'Válido':'Outlier',accept(r)]);
+ const arrivals=list.filter(r=>r[29]&&(!Number.isFinite(r[31])||accept(r)));
  const counts=[...group(arrivals,destination)].map(([name,rs])=>{
   const bins=Array(24).fill(0);
   for(const r of rs)bins[Number(r[29].slice(11,13))]++;
@@ -2157,8 +2176,8 @@ function dailyYard(header){
  const ranking=panel('Tempo de descarga por destino','Ordem decrescente de horas acima da meta.',
   table(['Destino','Viagens','T4 médio','Acima da meta','Horas perdidas'],ranks.map(([name,n,avg,above,loss])=>[text(name),n,min(avg),above,f(loss,2)+' h'])));
  if(baseAudit){
-  baseParams({Dia:day,Destino:site||'Todos','Meta descarga min':dropGoal,'T4 mínimo':yardLimits[0],'T4 máximo':yardLimits[1],'Outliers T4':excluded});
-  baseSheet('Descarga T4',['ID Klaze','Prefixo','Início T4','Fim T4','Minutos T4','Destino_SMART','Origem','Bloco','Placa','Transportador','Situação T4'],detail);
+  baseParams({Dia:day,Destino:site||'Todos','Meta descarga min':dropGoal,'T4 mínimo':yardLimits[0],'T4 máximo':yardLimits[1],'Outliers T4':outlierCount,'Incluir outliers T4':include});
+  baseSheet('Descarga T4',['ID Klaze','Prefixo','Início T4','Fim T4','Minutos T4','Destino_SMART','Origem','Bloco','Placa','Transportador','Situação T4','Entra na média'],detail);
  }
  const bars=timed.length?combo(hours.map(hour),bins.map(rs=>[mean(series(rs,31))]),bins.map(rs=>rs.length),['Tempo de pátio'],dropGoal,false,false,true):note('Sem início e duração de T4 para distribuir por hora.');
  const points=timed.map(r=>[Number(r[29].slice(11,13))+Number(r[29].slice(14,16))/60+Number(r[29].slice(17,19))/3600,r[31]]);
@@ -2202,7 +2221,8 @@ function dailyYard(header){
  return header+controls+highlight+cards+
   '<div class="yard-pair">'+destinations+panel('Tempo médio de descarga por hora','T4 · '+dateBr(day)+' · '+timed.length+' viagens com início e duração'+(valid.length>timed.length?' · '+(valid.length-timed.length)+' sem hora de início':'')+(list.length>numeric.length?' · '+(list.length-numeric.length)+' sem duração':''),
     bars)+'</div>'+(daily.some(r=>r[37])?heat:note('Importe uma base com Destino_SMART para separar as chegadas por destino.'))+
-    stageInsights(valid,true)+dots+yardInsights(valid,rows,day,site)+(daily.some(r=>r[37])?ranking:'');
+    stageInsights(valid,true)+dots+yardInsights(valid,rows,day,site,accept)+(daily.some(r=>r[37])?ranking:'')+
+    yardNote(day,site,include,outlierCount,valid.length,list.length-numeric.length);
 }
 function tempoOperationalDay(rows,route){
  const isLoad=route==='carga', step=isLoad?2:4;
