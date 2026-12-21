@@ -159,10 +159,15 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   assert.equal((await mutate('PUT',source.id,{revision:revision+1,source:{...source,name:'Outro nome.xlsx'},content})).status,409);
  }
  const grid=[TempoCiclo.limits,[['MA1','Campo','Curta']]];
- const write=()=>{const body=JSON.stringify({revision:0,grid});return send('/tempo-config',{method:'PUT',body,headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length)}});};
+ const write=(revision=0)=>{const body=JSON.stringify({revision,grid});return send('/tempo-config',{method:'PUT',body,headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length)}});};
  assert.equal((await write()).status,200);
  assert.equal((await write()).status,409);
  assert.deepEqual(await (await send('/tempo-config')).json(),{revision:1,grid});
+ grid.push([241,15]);
+ assert.equal((await write(1)).status,400);
+ grid[2]=[20,215];
+ assert.equal((await write(1)).status,200);
+ assert.deepEqual(await (await send('/tempo-config')).json(),{revision:2,grid});
  sqlite.close();
 });
 
@@ -597,17 +602,17 @@ test('Carregamento diário · T2.3 anterior, fila até cinco, comboio, produtivi
 test('Destino SMART preserva grua e distância e normaliza os horários no trecho com colunas trocadas',async()=>{
  const fields=['id_klaze','id_maxtrack','inicio_viagem_klaze','grua_programada_klaze','prefixo_klaze','prefixo_maxtrack','bloco','meso','talhao','progresso_viagem_klaze',
   ...['T1 Trajeto Vazio','T2.1 Fila Crítica','T2.2 Fila','T2.3 Carregamento','T2.4 Amarração de Carga','T3 Trajeto Carregado','T4 Tempo de Pátio'].flatMap(k=>['Início','Fim','Tempo Decorrido'].map(v=>k+' - '+v+'_maxtrack')),
-  'Tempo Estimado de Ciclo','DMT TOTAL','Grua_maxtrack','Grua Klabin','Distância Total (Km)_maxtrack','Destino_SMART','Origem_SMART','Placa_maxtrack'];
+  'Tempo Estimado de Ciclo','DMT TOTAL','Grua_maxtrack','Grua Klabin','Distância Total (Km)_maxtrack','Destino_SMART','Origem_SMART','Placa_maxtrack','Transportadora'];
  const row=a=>'<row>'+a.map(v=>'<c t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>';
  const r=Array(37).fill('');
  const stamp='2026-12-16T07:00:00',end='2026-12-16T07:45:00';
- Object.assign(r,{0:'a',1:'m1',2:stamp,3:'G1',28:stamp,29:end,30:45,34:'G2',35:123,36:'MA01',37:'Area 1',38:'ABC1234'});
+ Object.assign(r,{0:'a',1:'m1',2:stamp,3:'G1',28:stamp,29:end,30:45,34:'G2',35:123,36:'MA01',37:'Area 1',38:'ABC1234',39:'Transportadora A'});
  const alt=Object.assign(r.slice(),{0:'b',1:'m2',2:'G1',3:stamp,28:end,29:stamp,36:'OR01'});
  const zip=new JSZip();
  zip.file('xl/worksheets/sheet1.xml','<worksheet>'+row(fields)+row(r)+row(alt)+'</worksheet>');
  const s=await Fonte.spreadsheet('tempo',new File([await zip.generateAsync({type:'uint8array'})],'destinos.xlsx'));
  assert.equal(s.rows.length,2);
- assert.deepEqual(s.rows[0].slice(38),['Area 1','ABC1234']);
+ assert.deepEqual(s.rows[0].slice(38),['Area 1','ABC1234','Transportadora A']);
  assert.deepEqual(s.rows.map(r=>r[37]),['MA01','OR01']);
  for(const x of s.rows){
   assert.deepEqual(x.slice(3,5),[stamp,'G1']);
@@ -765,7 +770,7 @@ test('Despachos · histogramas por recorte e mapa de atrasos semanal apenas no p
   assert.equal(html.includes('Atrasos por dia da semana'),!d);
   assert.equal(s.find(x=>x.title==='Histograma do desvio').rows.map(r=>r.at(-1)).join(','),'0,0,0,1,1,1,1,1,1,0,2,0,0,0,0,0,0');
   assert.deepEqual(Array.from(s.find(x=>x.title==="Histograma do desvio").rows[10].slice(4)),[1,1,2]);
-  if(!d){const a=s.find(x=>x.title==="Evolução dos candidatos").rows;assert.deepEqual(Array.from(a[1]),["2026-12-16",8,25,25,40,50,50]);assert.deepEqual(Array.from(a[0]),["2026-12-15",1,null,0,0,100,100]);}
+  if(!d){const a=s.find(x=>x.title==="Evolução dos candidatos").rows;assert.deepEqual(Array.from(a[1]),["2026-12-16",8,25,25,(200+2*(100*30/45))/8,50,50]);assert.deepEqual(Array.from(a[0]),["2026-12-15",1,null,0,0,100,100]);}
   if(!d)assert.equal(s.find(x=>x.title==='Atrasos por dia e faixa').rows.find(r=>r[0]==='Qua'&&r[1]==='08–11h').join(','),'Qua,08–11h,3,8,37.5');
  }
 });
@@ -880,4 +885,41 @@ test('Importação de ciclo separa os arquivos e logs e mantém as listas recolh
  assert.equal(html.match(/data-source-kind="tempo"/g).length,1);
  assert.doesNotMatch(html,/Extrato neste navegador|data-adherence-file="tempo"|<details[^>]* open/);
  assert.match(html,/Bases importadas[\s\S]*Bases excluídas[\s\S]*Logs importados/);
+});
+
+test('Despachos usa tolerância inclusiva de 15 min nas chegadas e preserva 10 min nas saídas',()=>{
+ const c=context([]),day='2026-12-20';
+ c.window.items=[-16,-15,15,16].map(d=>Object.assign(Array(23).fill(null),{
+  0:day,1:'G',2:day+'T08:00:00',3:'JSL247',9:day+'T07:00:00',10:day+'T08:00:00',15:day+'T07:11:00',
+  16:new Date(Date.parse(day+'T08:00:00Z')+d*60000).toISOString().slice(0,19),22:day+'T06:30:00'}));
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('let scheduleRows=[];',`let scheduleRows=window.items;
+ window.run=d=>{baseAudit={sheets:[],params:[],figures:[]};return [scheduleReport(d),baseAudit.sheets.find(x=>x.title==='Agendamentos consolidados').rows]};`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const d of [true,false]){
+  const [html,rs]=c.window.run(d);
+  assert.deepEqual(Array.from(rs,r=>r[26]),['Antecipada','No prazo','No prazo','Atrasada']);
+  assert.ok(rs.every(r=>r[27]==='Atrasada'));
+  assert.match(html,/JSL-247 · Contratação: 20\/12 06:30h\nPrevisão de chegada: 20\/12 08:00h\nChegada real: 20\/12 07:44h\nAntecipada - 16 min/);
+ }
+});
+
+test('T4 diário exclui extremos, mantém os limites e separa o dia do histórico de saturação',()=>{
+ const rows=[14,15,60,90,91,95,100,115,240,241,70,70,70].map((v,i)=>{
+  const d=i<10?'2026-12-20':'2026-12-'+(i+6);
+  return Object.assign(Array(41).fill(null),{0:d,1:'id'+i,2:'m'+i,3:d+'T00:00:00',6:'JSL-'+i,7:'VTR01',29:d+'T09:13:00',31:v,37:'MA01',38:'Floresta',40:i===8?'OUT':null});
+ });
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.run=(min,max)=>{yardLimits=[min,max];baseAudit={sheets:[],params:[],figures:[]};return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]};const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const [html,s]=c.window.run(15,240);
+ assert.match(html,/MA01 · 09h · 8 veículos/);
+ assert.doesNotMatch(html,/Bloco VTR01|Causa provável/);
+ assert.match(html,/Viagens dentro da meta<\/span><strong>25,0%/);
+ assert.match(html,/Viagens acima de 90 min<\/span><strong>5/);
+ assert.match(html,/Nº registros outliers<\/span><strong>2/);
+ assert.deepEqual(Array.from(s['Top 05 descargas ofensores'],r=>r[4]),[180,55,40,35,31]);
+ assert.equal(s['Saturação do pátio'].length,4);
+ assert.equal(s['Quadrante por transportador'].find(r=>r[0]==='JSL')[1],7);
+ assert.equal(s['Descarga T4'].length,10);
+ assert.equal(c.window.run(15,90)[1]['Top 05 descargas ofensores'].length,1);
 });

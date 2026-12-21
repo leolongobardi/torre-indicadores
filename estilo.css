@@ -402,3 +402,16 @@ a.cycle-guide:hover,a.cycle-guide:focus-visible{background:#0b4533}
 @media screen and (max-width:1120px){.source-grid,.yard-pair{grid-template-columns:minmax(0,1fr)}}
 @media print{.yard-scatter [role=tooltip]{display:none}.yard-pair{display:block}}
 .yard-scatter .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.settings-hub .source-legacy{grid-column:1/-1}
+.settings-hub .source-box .panel{margin-bottom:0}
+.settings-hub .source-box input[type=number]{max-width:100%}
+.yard-analytics{display:block;width:100%;min-width:510px;font:14px system-ui;fill:#344e43}
+.yard-analytics .bubble-names{font-weight:700;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
+.yard-analytics circle:hover,.schedule-scatter circle:hover{stroke:#14382d;stroke-width:2;fill-opacity:1;cursor:help}
+@media print{.yard-analytics{min-width:0}}
+@media screen and (min-width:1121px){
+ .t4-pair>.panel{display:flex;flex-direction:column}
+ .t4-pair .phead{min-height:68px}
+ .t4-pair .filters{margin:0 0 10px}
+ .t4-pair>.panel:last-child .plot-scroll{margin-top:74px}
+}

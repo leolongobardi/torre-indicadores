@@ -20,7 +20,7 @@ const numberCell = value => value === null || Number.isFinite(value);
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value);
 function validRow(r,kind) {
  if (!Array.isArray(r) || typeof r[0] !== 'string' || !calendar.test(r[0])) return false;
- if(kind==='tempo'&&[36,37,38,39,40].includes(r.length))return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
+ if(kind==='tempo'&&[36,37,38,39,40,41].includes(r.length))return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
   r.every((v,i)=>i===3||(i>=11&&i<=31&&(i-11)%3!==2)?v===null||timestamp(v):i>=11&&i!==34&&i<36?numberCell(v):textCell(v));
  if(kind==='tempo')return (r.length===16||(r.length===20&&r.slice(16).every(textCell)))&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
   [1,2,3,4].includes(r[4])&&[6,7].every(i=>r[i]===null||timestamp(r[i]))&&r.slice(8,13).every(numberCell);
@@ -188,7 +188,8 @@ async function truckRegistry(request,db,tempo=false){
  if(request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(!request.headers.get('Content-Type')?.startsWith('application/json') || Number(request.headers.get('Content-Length')||Infinity)>500000)return fail('Formato inválido.',400);
  const {revision,grid}=await request.json().catch(()=>({}));
- const valid=tempo?Array.isArray(grid)&&grid.length===2&&Array.isArray(grid[0])&&grid[0].length===4&&
+ const valid=tempo?Array.isArray(grid)&&(grid.length===2||grid.length===3&&
+  Array.isArray(grid[2])&&grid[2].length===2&&grid[2].every(v=>Number.isFinite(v)&&v>=0)&&grid[2][0]<=grid[2][1])&&Array.isArray(grid[0])&&grid[0].length===4&&
   grid[0].every(r=>Array.isArray(r)&&r.length===2&&r.every(numberCell)&&(r[0]==null||r[1]==null||r[0]<=r[1]))&&
   Array.isArray(grid[1])&&grid[1].length<=5000&&grid[1].every(r=>Array.isArray(r)&&r.length===3&&['Campo','Pátio'].includes(r[1])&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim())):
   Array.isArray(grid)&&grid.length<=10000&&grid.every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim()));
