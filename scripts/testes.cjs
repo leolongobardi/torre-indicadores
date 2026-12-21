@@ -938,3 +938,36 @@ test('T4 diário exclui extremos, mantém os limites e separa o dia do históric
  assert.ok(x['Saturação do pátio'].some(r=>r[2]===10));
  assert.match(c.window.run(20,100)[0],/20 a 100 min/);
 });
+
+test('T4 MA01 · limites antes da média horária, em todo o histórico e nas séries diárias',()=>{
+ const values=[0,14.99,15,20,45,60,89,90,90.1,120,150,180,210,215,216,240,241,300];
+ const rows=Array.from({length:31},(_,d)=>{
+  const day=new Date(Date.UTC(2026,11,20-d)).toISOString().slice(0,10);
+  return values.map((v,i)=>Object.assign(Array(38).fill(null),{
+   0:day,1:'id'+d+'-'+i,2:'max'+d+'-'+i,3:day+'T00:00:00',6:'JSL'+i,
+   29:day+'T'+String(i===13?16:i%5).padStart(2,'0')+':05:00',31:v,37:'MA01'}));
+ }).flat();
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.simulate=(lo,hi,include)=>{
+  yardLimits=[lo,hi];tempoDayFilters.descarga.outliers=include?'incluir':'excluir';
+  baseAudit={sheets:[],params:[],figures:[]};tempoReport();
+  return Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]));
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const lo of [0,15,30,60])for(const hi of [90,120,180,210,215,240])for(const include of [false,true]){
+  const s=c.window.simulate(lo,hi,include);
+  const expected=rows.filter(r=>r[0]>='2026-11-21'&&(include||r[31]>=lo&&r[31]<=hi));
+  const cells=s['Saturação do pátio'];
+  assert.equal(cells.reduce((a,r)=>a+r[2],0),expected.length);
+  assert.equal(cells.some(r=>r[1].includes('T16:')),include||hi>=215);
+  for(const [,stamp,n,mean,min,max] of cells){
+   const a=expected.filter(r=>r[29].slice(0,13)===stamp.slice(0,13)).map(r=>r[31]);
+   assert.equal(n,a.length);assert.equal(mean,a.reduce((s,v)=>s+v,0)/a.length);
+   assert.equal(min,Math.min(...a));assert.equal(max,Math.max(...a));
+  }
+  assert.deepEqual(Array.from(s['Auditoria da saturação'].filter(r=>r[6]),r=>r[2]).sort(),expected.map(r=>r[1]).sort());
+  assert.equal(s['Descarga T4'].filter(r=>r.at(-1)).length,expected.length/30);
+  assert.equal(s['Quadrante por transportador'][0][1],expected.length/30);
+  assert.ok(s['Top 05 descargas ofensores'].every(r=>include||r[4]<=hi));
+ }
+});

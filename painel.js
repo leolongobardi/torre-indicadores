@@ -1330,7 +1330,28 @@ const tempoModels=()=>'<div class="filters">'+
  select('rule-critical','Fila crítica',tempoOptions.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']])+
  select('rule-type','Tipo',activeOptions().type,[['','Todos'],['Campo','Campo'],['Pátio','Pátio']])+
  select('rule-modal','Modal',activeOptions().modal,[['','Todos'],...[...new Set(['Longa',...[...mapping.values()].map(r=>r[1])])].map(v=>[v,v])])+'</div>';
-let yardLimits=[15,240];
+let yardLimits=[15,240],yardConfigError=false,readingConfig=false;
+const remoteConfig=typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('tempo');
+async function readTempoConfig(){
+ if(!remoteConfig||readingConfig)return;
+ readingConfig=true;yardConfigError=false;configVersion=null;
+ configMessage='Carregando parâmetros…';
+ try{
+  const r=await fetch('/api/data/tempo-config',{cache:'no-store',signal:controller.signal});
+  if(!r.ok)throw Error();
+  const {revision,grid}=await r.json();
+  if(!Number.isSafeInteger(revision)||!Array.isArray(grid)||![0,2,3].includes(grid.length))throw Error();
+  const limits=grid.length===3?grid[2]:[15,240];
+  if(!Array.isArray(limits)||limits.length!==2||!limits.every(v=>Number.isFinite(v)&&v>=0)||limits[0]>limits[1])throw Error();
+  if(grid.length){rules=grid[0];mapping=new Map(grid[1].map(([c,...pair])=>[c,pair]));}
+  yardLimits=limits;configVersion=revision;configMessage='Revisão '+revision;
+ }catch{
+  yardConfigError=true;configMessage='Não foi possível confirmar os parâmetros de T4. Tente novamente.';
+ }finally{
+  readingConfig=false;
+  if(!controller.signal.aborted&&nav()==='tempo')render();
+ }
+}
 function tempoConfig(){
  const cranes=[...new Set([...mapping.keys(),...(wideTempo()?rawTempo().map(TempoCiclo.craneFor):[])])].sort();
  const limit=(v,n)=>'<input aria-label="'+n+'" style="width:7em" type="number" step="any" placeholder="Livre" data-limit value="'+(v??'')+'">';
@@ -2058,20 +2079,35 @@ function yardNote(day,site,include,count,used,missing){
    <p><b>Transportadores.</b> Cada bolha representa um transportador no dia. As linhas separam o volume médio por transportador e o T4 médio das viagens. Quanto maior a bolha, maior a soma de horas perdidas. Sem transportador informado, usamos as letras iniciais do prefixo.</p>
   </div>`);
 }
-function yardInsights(valid,rows,day,site,accept){
+let yardAudit=new Map();
+function showYardHour(stamp){
+ const c=yardAudit.get(stamp);
+ if(!c)return;
+ const title='T4 · '+dateBr(stamp.slice(0,10))+' · '+stamp.slice(11)+'h · '+text(yardOrigin(c.rs[0]));
+ openDetail('Viagens da hora',panel(title,c.n+' viagens · Soma '+min(sum(c.rs,31))+' · Média '+min(c.v)+' · Faixa '+yardLimits.join(' a ')+' min',
+  table(['Prefixo','ID Klaze','Início T4','Fim T4','T4 (min)','Situação'],c.rs.map(r=>[text(r[6]||r[5]||'—'),text(r[1]),r[29].slice(11),r[30]?iso(r[30].slice(0,10))+' '+r[30].slice(11):'—',f(r[31],2),yardValid(r)?'Dentro da faixa':'Outlier incluído']))));
+}
+function yardInsights(valid,rows,day,site,accept,include){
  const start=new Date(Date.parse(day+'T00:00:00Z')-29*86400000).toISOString().slice(0,10);
- const history=rows.filter(r=>r[0]>=start&&r[0]<=day&&r[29]&&accept(r)&&(!site||(r[37]||'Sem destino')===site));
+ const history=rows.filter(r=>r[0]>=start&&r[0]<=day&&r[29]&&Number.isFinite(r[31])&&(!site||(r[37]||'Sem destino')===site));
  const origins=[...new Set(history.map(yardOrigin))].sort();
  const selected=tempoDayFilters.descarga.sat;
  const origin=origins.includes(selected)?selected:origins[0];
- const cells=[...group(history.filter(r=>yardOrigin(r)===origin),r=>r[29].slice(0,13))].map(([stamp,rs])=>({stamp,n:rs.length,v:mean(series(rs,31))}));
+ const scope=history.filter(r=>yardOrigin(r)===origin);
+ const filtered=scope.filter(accept);
+ const cells=[...group(filtered,r=>r[29].slice(0,13))].map(([stamp,rs])=>{
+  const values=series(rs,31);
+  return {stamp,rs,n:rs.length,v:mean(values),lo:Math.min(...values),hi:Math.max(...values)};
+ });
+ if(!exportingReport)yardAudit=new Map(cells.map(c=>[c.stamp,c]));
  const line=[...group(cells,d=>d.n)].filter(([,g])=>g.length>=3).map(([n,g])=>({n,v:mean(g.map(d=>d.v))})).sort((a,b)=>a.n-b.n);
  const cross=line.find(p=>p.v>dropGoal);
  const carriers=[...group(valid,carrierCode)].map(([id,g])=>({id,n:g.length,v:mean(series(g,31)),lost:g.reduce((a,r)=>a+Math.max(0,r[31]-dropGoal),0)/60,p:100*g.filter(r=>r[31]>dropGoal).length/g.length})).sort((a,b)=>b.lost-a.lost||b.n-a.n);
  const top=valid.filter(r=>r[31]>dropGoal).sort((a,b)=>b[31]-a[31]).slice(0,5);
  const offenders=top.map(r=>[r[6]||r[5]||'—',yardOrigin(r),r[29],r[30],r[31],r[31]-dropGoal,r[1]]);
  if(baseAudit){
-  baseSheet('Saturação do pátio',['Origem','Início da hora','Chegadas','T4 médio min'],cells.map(c=>[origin,c.stamp+':00:00',c.n,c.v]));
+  baseSheet('Saturação do pátio',['Origem','Início da hora','Chegadas','T4 médio min','Menor T4','Maior T4'],cells.map(c=>[origin,c.stamp+':00:00',c.n,c.v,c.lo,c.hi]));
+  baseSheet('Auditoria da saturação',['Origem','Início da hora','ID Klaze','Prefixo','T4 min','Outlier','Entra na curva'],scope.map(r=>[origin,r[29].slice(0,13)+':00:00',r[1],r[6]||r[5],r[31],!yardValid(r),accept(r)]));
   baseSheet('Quadrante por transportador',['Transportador','Viagens','T4 médio min','Horas perdidas','% acima da meta'],carriers.map(c=>[c.id,c.n,c.v,c.lost,c.p]));
   baseSheet('Top 05 descargas ofensores',['Prefixo','Origem','Início','Fim','T4 min','Excesso min','ID'],offenders);
  }
@@ -2093,10 +2129,17 @@ function yardInsights(valid,rows,day,site,accept){
   for(let i=0;i<=maxX;i+=step)svg+=txt(X(i),303,i);
   if(sat){
    svg+=rule(50,Y(dropGoal),746,Y(dropGoal),'#b83e32');
-   for(const c of data)svg+=`<circle cx="${X(c.n)}" cy="${Y(c.v)}" r="4" fill="#347da0" fill-opacity=".44"><title>${iso(c.stamp.slice(0,10))} · ${c.stamp.slice(11)}h · ${c.n} chegadas · ${min(c.v)}</title></circle>`;
-   svg+='<polyline fill="none" stroke="#174b65" stroke-width="2.6" points="'+line.map(c=>X(c.n)+','+Y(c.v)).join(' ')+'"/>';
-   for(const c of line)svg+='<circle cx="'+X(c.n)+'" cy="'+Y(c.v)+'" r="4" fill="#174b65"><title>'+c.n+'/h · '+min(c.v)+'</title></circle>';
-   if(cross)svg+=rule(X(cross.n),Y(cross.v),X(cross.n),268,'#b83e32')+txt(X(cross.n),39,cross.n+'/h');
+   const occupied=new Map();
+   for(const c of data){
+    const positions=occupied.get(c.n)||[];
+    const spacing=Math.min(21,280/maxX);
+    const offset=[0,-10,10,-20,20].find(dx=>Math.abs(dx)<=spacing&&positions.every(([u,v])=>Math.hypot(u-dx,v-Y(c.v))>8))??0;
+    positions.push([offset,Y(c.v)]);occupied.set(c.n,positions);
+    svg+=`<circle cx="${X(c.n)+offset}" cy="${Y(c.v)}"  r="4" data-yard-hour="${text(c.stamp)}" fill="#347da0" fill-opacity=".44"><title>${iso(c.stamp.slice(0,10))} · ${c.stamp.slice(11)}h · ${c.n} chegadas · Média ${min(c.v)} · Mín. ${min(c.lo)} · Máx. ${min(c.hi)}</title></circle>`;
+   }
+   svg+='<polyline pointer-events="none" fill="none" stroke="#174b65" stroke-width="2.6" points="'+line.map(c=>X(c.n)+','+Y(c.v)).join(' ')+'"/>';
+   for(const c of line)svg+='<circle cx="'+X(c.n)+'" cy="'+Y(c.v)+'" pointer-events="none" r="4" fill="#174b65"><title>'+c.n+'/h · '+min(c.v)+'</title></circle>';
+   if(cross)svg+='<g pointer-events="none">'+rule(X(cross.n),Y(cross.v),X(cross.n),268,'#b83e32')+txt(X(cross.n),39,cross.n+'/h')+'</g>';
   }else{
    const avgN=mean(data.map(r=>r.n)),avgM=mean(series(valid,31));
    svg+='<g font-weight="700" fill="#94440f">'+txt(745,28,'Muito volume e lento: prioridade','end')+'</g>'+
@@ -2117,8 +2160,9 @@ function yardInsights(valid,rows,day,site,accept){
   }
   return '<div class="plot-scroll"><svg class="yard-analytics" role="img" aria-label="'+(sat?'Saturação do pátio':'Quadrante por transportador')+'" viewBox="0 0 760 338">'+svg+'</svg></div>';
  }
- const sat=panel('Curva de saturação do pátio',iso(start)+' a '+iso(day)+' · Cada ponto representa uma hora com chegadas.',
+ const sat=panel('Curva de saturação do pátio',iso(start)+' a '+iso(day)+' · Cada ponto é uma média horária.'+(exportingReport?'':' Clique para conferir as viagens.'),
   (origins.length?'<div class="filters">'+select('tempo-operation-sat','Origem',origin,origins.map(o=>[o,o]))+'</div>':'')+
+  note((include?'Outliers incluídos':'Outliers excluídos')+' · '+yardLimits.join(' a ')+' min · '+filtered.length+' de '+scope.length+' viagens'+(cells.length?' · Maior T4 individual '+min(Math.max(...cells.map(c=>c.hi))):''))+
   draw(cells,true)+legend([['#4389ac','Hora observada'],['#174b65','Média com 3 ou mais horas por volume'],['#b83e32','Meta '+min(dropGoal)]])+
   (cells.length?note(cross?'Primeiro volume observado acima da meta na curva de médias de '+text(origin)+' — '+cross.n+' chegadas/h · '+min(cross.v)+'.':line.length?'Nenhuma média da curva superou a meta.':'Amostra insuficiente para traçar a média por volume.'):''));
  const quad=panel('Quadrante por transportador',iso(day)+' · O tamanho da bolha representa as horas acima da meta.',
@@ -2130,6 +2174,7 @@ function yardInsights(valid,rows,day,site,accept){
   ])):note('Nenhuma viagem válida acima da meta.'));
 }
 function dailyYard(header){
+ if(remoteConfig&&configVersion===null)return '<section class="panel" role="status"><h2>Descarga Diário</h2>'+note(configMessage)+(yardConfigError?'<button data-retry-yard>Recarregar parâmetros</button>':'')+'</section>';
  const rows=datedTempo().filter(r=>r[29]||r[30]||Number.isFinite(r[31]));
  const days=[...new Set(rows.map(r=>r[0]))].sort();
  if(!days.length)return header+note('Sem registros de T4 na base selecionada.');
@@ -2196,7 +2241,7 @@ function dailyYard(header){
  const maxTime=Math.max(1,...ordered.map(r=>r[2]));
  const destinations=panel('Tempo médio de descarga por destino','T4 médio em minutos',ordered.length?'<div class="yard-bars">'+ordered.map(([name,n,avg])=>
   '<div><div><strong>'+text(name)+'</strong><span>'+min(avg)+'</span></div><div class="yard-track"><i style="width:'+Math.max(0,avg/maxTime*100)+'%"></i></div></div>').join('')+'</div>':note('Sem duração válida.'));
- const labels=timed.map(r=>(r[39]?'Placa '+r[39]:r[6]||r[5]?'Prefixo '+(r[6]||r[5]):'ID '+r[1])+' · Início '+stamp(r[29])+' · Fim '+stamp(r[30]));
+ const labels=timed.map(r=>(r[39]?'Placa '+r[39]:r[6]||r[5]?'Prefixo '+(r[6]||r[5]):'ID '+r[1])+' · Início '+stamp(r[29])+' · Fim '+stamp(r[30])+' · T4 '+min(r[31])+(yardValid(r)?'':' · Outlier incluído'));
  const dots=points.length?panel('Dispersão · hora de início × tempo de descarga','Passe o cursor sobre um ponto para ver o veículo, o início e o fim do T4.',
   '<div class="yard-scatter">'+chart('Descarga em minutos por hora de início',el=>plot(el,Math.max(dropGoal,1,...points.map(p=>p[1]))*1.08,[0,4,8,12,16,20,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{
    c.strokeStyle='#b84936';c.setLineDash([5,4]);c.beginPath();c.moveTo(X(0),Y(dropGoal));c.lineTo(X(1),Y(dropGoal));c.stroke();c.setLineDash([]);
@@ -2218,10 +2263,10 @@ function dailyYard(header){
     tip.style.top=(p.y>tip.offsetHeight+12?p.y-tip.offsetHeight-9:p.y+10)+'px';
    };
   }))+'<div role="tooltip" hidden></div><span class="sr-only">'+labels.map(text).join('<br>')+'</span></div>'+legend([['#167b55','Dentro da meta'],['#bc512e','Acima da meta'],['#b84936','Meta '+min(dropGoal)]])):'';
- return header+controls+highlight+cards+
+ return header+controls+note((include?'Incluindo outliers':'Excluindo outliers')+' · Faixa T4 de '+yardLimits.join(' a ')+' min · Meta '+min(dropGoal)+(configVersion==null?'':' · Revisão '+configVersion))+highlight+cards+
   '<div class="yard-pair">'+destinations+panel('Tempo médio de descarga por hora','T4 · '+dateBr(day)+' · '+timed.length+' viagens com início e duração'+(valid.length>timed.length?' · '+(valid.length-timed.length)+' sem hora de início':'')+(list.length>numeric.length?' · '+(list.length-numeric.length)+' sem duração':''),
     bars)+'</div>'+(daily.some(r=>r[37])?heat:note('Importe uma base com Destino_SMART para separar as chegadas por destino.'))+
-    stageInsights(valid,true)+dots+yardInsights(valid,rows,day,site,accept)+(daily.some(r=>r[37])?ranking:'')+
+    stageInsights(valid,true)+dots+yardInsights(valid,rows,day,site,accept,include)+(daily.some(r=>r[37])?ranking:'')+
     yardNote(day,site,include,outlierCount,valid.length,list.length-numeric.length);
 }
 function tempoOperationalDay(rows,route){
@@ -3088,9 +3133,12 @@ function render(focusSearch=false,caret=null){
 const removedScenarios=new Map();
 const resetList=()=>{state.page=1;state.query='';state.sort='m';state.up=false;};
 main.addEventListener('click',e=>{
+ const point=e.target.closest('[data-yard-hour]');
+ if(point?.dataset?.yardHour){showYardHour(point.dataset.yardHour);return;}
  const target=e.target.closest('button');
  if(!target)return;
  const d=target.dataset;
+ if(d.retryYard!=null){readTempoConfig();render();return;}
  if(d.scheduleClearStatus!=null){const {table}=scheduleViews[state.cycleTab];table.status=[];table.open=true;state.page=1;render();return;}
  if(d.adherenceClear!=null){for(const key of Object.keys(adherenceFilters))delete adherenceFilters[key];render();return;}
  if(d.adherenceAction){manageAdherence(d.adherenceAction,d.adherenceId);return;}
@@ -3201,6 +3249,7 @@ main.addEventListener('change',e=>{
  if(k?.startsWith('tempo-operation-')){
   const filters=tempoDayFilters[tempoRoute()];
   filters[k.slice('tempo-operation-'.length)]=e.target.value;
+  if(tempoRoute()==='descarga'&&k==='tempo-operation-outliers')readTempoConfig();
   if(k==='tempo-operation-day')filters.dimension='';
   if(k==='tempo-operation-dimension')delete filters.sat;
   render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
@@ -3240,15 +3289,13 @@ function downloadCases(mode){
 window.addEventListener('hashchange',()=>{
  const key=nav()==='ciclo'?'cycleTab':'fuelTab';
  state[key]=nav()==='ciclo'?cycleRoute():location.hash.endsWith('/importacao')?'importacao':'visao';
+ if(nav()==='tempo'&&['descarga','parametros'].includes(tempoRoute()))readTempoConfig();
  resetList();render();window.scrollTo({top:0});
 },opt);
-if(typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('tempo'))fetch('/api/data/tempo-config',{cache:'no-store',signal:controller.signal}).then(async r=>{
- if(!r.ok)throw Error();
- const {revision,grid}=await r.json();
- if(grid.length){yardLimits=grid[2]??[15,240];rules=grid[0];mapping=new Map(grid[1].map(([c,...pair])=>[c,pair]));}
- configVersion=revision;configMessage='Revisão '+revision;
- if(nav()==='tempo')render();
-}).catch(()=>{configMessage='Parâmetros indisponíveis. Usando limites iniciais.';if(nav()==='tempo')render();});
+readTempoConfig();
+if(remoteConfig)document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&nav()==='tempo'&&tempoRoute()==='descarga'){readTempoConfig();render();}
+},opt);
 if(typeof fetch==='function' && location.protocol!=='file:'&&(Portal.can('tempo')||Portal.can('cycle')))fetch('/api/data/meta-campo',{cache:'no-store',signal:controller.signal}).then(async r=>{
  if(!r.ok)return;
  const parameter=await r.json();goal=parameter.grid;goalRevision=parameter.revision;if(nav()==='ciclo'||nav()==='tempo')render();
