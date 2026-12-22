@@ -158,6 +158,25 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   assert.equal((await mutate('PUT',source.id,{revision,source,content})).status,409);
   assert.equal((await mutate('PUT',source.id,{revision:revision+1,source:{...source,name:'Outro nome.xlsx'},content})).status,409);
  }
+ // Exercita o contrato completo entre o Excel, o Worker e a leitura do D1.
+ {
+  const {fields,row,r,alt}=destinationFixture();
+  const zip=new JSZip();
+  zip.file('xl/worksheets/sheet1.xml','<worksheet>'+row([...fields,'destino_klaze','destino_realizado'])+
+   row([...r,'K1','R1'])+row([...alt,'K2',' '])+row(['c',...r.slice(1),'',''])+'</worksheet>');
+  const file=new File([await zip.generateAsync({type:'uint8array'})],'Novo extrato (1).xlsx');
+  const source=await Fonte.spreadsheet('tempo',file);
+  const revision=(await (await send()).json()).revision;
+  const upload=({rows,...meta})=>mutate('PUT',meta.id,{revision,source:meta,content:gzipSync(JSON.stringify(rows)).toString('base64')});
+  const conflict=source.rows[0].slice();
+  conflict[37]='K1';
+  assert.equal((await upload(await Fonte.make('tempo',file.name,[conflict]))).status,400);
+  assert.equal((await upload(source)).status,201);
+  const saved=await (await send('/'+source.id)).json();
+  const rows=JSON.parse(gunzipSync(Buffer.from(saved.content,'base64')));
+  assert.deepEqual(rows,source.rows);
+  assert.deepEqual(rows.map(r=>r[37]),['R1','K2',null]);
+ }
  const grid=[TempoCiclo.limits,[['MA1','Campo','Curta']]];
  const write=(revision=0)=>{const body=JSON.stringify({revision,grid});return send('/tempo-config',{method:'PUT',body,headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length)}});};
  assert.equal((await write()).status,200);
@@ -603,7 +622,7 @@ test('Carregamento diário · T2.3 anterior, fila até cinco, comboio, produtivi
  assert.doesNotMatch(modal,/Fim: 16\/12\/2026 12:50:00/);
 });
 
-test('Destino SMART preserva grua e distância e normaliza os horários no trecho com colunas trocadas',async()=>{
+function destinationFixture(){
  const fields=['id_klaze','id_maxtrack','inicio_viagem_klaze','grua_programada_klaze','prefixo_klaze','prefixo_maxtrack','bloco','meso','talhao','progresso_viagem_klaze',
   ...['T1 Trajeto Vazio','T2.1 Fila Crítica','T2.2 Fila','T2.3 Carregamento','T2.4 Amarração de Carga','T3 Trajeto Carregado','T4 Tempo de Pátio'].flatMap(k=>['Início','Fim','Tempo Decorrido'].map(v=>k+' - '+v+'_maxtrack')),
   'Tempo Estimado de Ciclo','DMT TOTAL','Grua_maxtrack','Grua Klabin','Distância Total (Km)_maxtrack','Destino_SMART','Origem_SMART','Placa_maxtrack','Transportadora'];
@@ -612,6 +631,11 @@ test('Destino SMART preserva grua e distância e normaliza os horários no trech
  const stamp='2026-12-16T07:00:00',end='2026-12-16T07:45:00';
  Object.assign(r,{0:'a',1:'m1',2:stamp,3:'G1',28:stamp,29:end,30:45,34:'G2',35:123,36:'MA01',37:'Area 1',38:'ABC1234',39:'Transportadora A'});
  const alt=Object.assign(r.slice(),{0:'b',1:'m2',2:'G1',3:stamp,28:end,29:stamp,36:'OR01'});
+ return {fields,row,r,alt,stamp,end};
+}
+
+test('Destino SMART preserva grua e distância e normaliza os horários no trecho com colunas trocadas',async()=>{
+ const {fields,row,r,alt,stamp,end}=destinationFixture();
  const zip=new JSZip();
  zip.file('xl/worksheets/sheet1.xml','<worksheet>'+row(fields)+row(r)+row(alt)+'</worksheet>');
  const s=await Fonte.spreadsheet('tempo',new File([await zip.generateAsync({type:'uint8array'})],'destinos.xlsx'));
