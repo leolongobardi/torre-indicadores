@@ -436,7 +436,10 @@ test('Carregamento Diário separa contratações, integração e validade e prio
  const page=(list)=>{
   const c=context([{kind:'tempo',rows:list}]);
   c.location.hash='#tempo/carga';
+  let change;
+  c.document.main.addEventListener=(event,fn)=>{if(event==='change')change=fn;};
   vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+  change({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value:'allocation'}});
   return c.document.main.innerHTML;
  };
  const html=page(rows);
@@ -495,7 +498,7 @@ test('Modelo de Data aplica o fim do pátio sem alterar a alocação e sem infer
   handler({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value}});
   return c.document.main.innerHTML;
  };
- assert.match(c.document.main.innerHTML,/Aderência da integração/);
+ assert.match(c.document.main.innerHTML,/value="loading" selected>Data Carregamento/);
  for(const route of ['carga','descarga','caminhao','diario','viagem','aderencia','aderenciaDia']){
   c.location.hash='#tempo/'+route;
   const html=change('end');
@@ -621,12 +624,19 @@ test('Destino SMART preserva grua e distância e normaliza os horários no trech
   assert.deepEqual(x.slice(35,37),[123,'G2']);
  }
  assert.deepEqual(TempoCiclo.expand(s.rows,TempoCiclo.limits,new Map()).map(r=>r[19]),['MA01','OR01']);
+ const newSheet=new JSZip();
+ newSheet.file('xl/worksheets/sheet1.xml','<worksheet>'+row([...fields,'destino_klaze','destino_realizado'])+
+  row([...r,'K1','R1'])+row([...alt,'K2','  '])+row([...r,'',''])+'</worksheet>');
+ const fresh=await Fonte.spreadsheet('tempo',new File([await newSheet.generateAsync({type:'uint8array'})],'modelo.xlsx'));
+ assert.deepEqual(fresh.rows.map(x=>x[37]),['R1','K2',null]);
+ assert.deepEqual(fresh.rows[0].slice(41),['K1','R1','MA01']);
+ assert.equal(fresh.rows[1][30],end);
 });
 
 test('Descarga por destino separa os comboios, inclui 45 minutos exatos e respeita o filtro',()=>{
  const make=(id,d,h,m)=>{
   const r=Array(38).fill(null);
-  return Object.assign(r,{0:'2026-12-16',1:id,2:'m'+id,3:'2026-12-16T00:00:00',29:'2026-12-16T'+h+':00',31:m,37:d});
+  return Object.assign(r,{0:'2026-12-16',1:id,2:'m'+id,3:'2026-12-16T00:00:00',29:'2026-12-16T'+h+':00',30:'2026-12-16T10:00:00',31:m,37:d});
  };
  const rows=[make('a','A','07:00',30),make('b','A','07:45',80),make('c','B','07:30',50),make('d','A','08:31',40)];
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
@@ -910,7 +920,7 @@ test('T4 diário exclui extremos, mantém os limites e separa o dia do históric
   return Object.assign(Array(41).fill(null),{0:d,1:'id'+i,2:'m'+i,3:d+'T00:00:00',6:'JSL-'+i,7:'VTR01',29:d+'T09:13:00',30:i===9?'2026-12-21T00:03:00':null,31:v,37:'MA01',38:'Floresta',40:i===8?'OUT':null});
  });
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
- const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.run=(min,max,mode='excluir')=>{tempoDayFilters.descarga.outliers=mode;yardLimits=[min,max];baseAudit={sheets:[],params:[],figures:[]};return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]};const loadOptions=`);
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.run=(min,max,mode='excluir')=>{dateModel='allocation';tempoDayFilters.descarga.outliers=mode;yardLimits=[min,max];baseAudit={sheets:[],params:[],figures:[]};return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]};const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
  const [html,s]=c.window.run(15,240);
  assert.match(html,/MA01 · 09h · 8 veículos/);
@@ -946,7 +956,7 @@ test('T4 MA01 · limites antes da média horária, em todo o histórico e nas s�
   const day=new Date(Date.UTC(2026,11,20-d)).toISOString().slice(0,10);
   return values.map((v,i)=>Object.assign(Array(38).fill(null),{
    0:day,1:'id'+d+'-'+i,2:'max'+d+'-'+i,3:day+'T00:00:00',6:'JSL'+i,
-   29:day+'T'+String(i===13?16:i%5).padStart(2,'0')+':05:00',31:v,37:'MA01'}));
+   30:day+'T18:00:00',29:day+'T'+String(i===13?16:i%5).padStart(2,'0')+':05:00',31:v,37:'MA01'}));
  }).flat();
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
  const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.simulate=(lo,hi,include)=>{
@@ -976,7 +986,7 @@ test('T4 MA01 · limites antes da média horária, em todo o histórico e nas s�
 test('Distância compara pares positivos, preserva sinais e exclui KM incompleto',()=>{
  const rows=[[100,130],[100,80],[0,500],[null,50],[200,null]].map(([p,r],i)=>{
   const row=Array(37).fill(null);
-  return Object.assign(row,{0:'2026-12-21',1:'id'+i,3:'2026-12-21T08:00:00',7:'B01',8:'M1',33:p,35:r});
+  return Object.assign(row,{0:'2026-12-21',1:'id'+i,3:'2026-12-21T08:00:00',7:'B01',8:'M1',30:'2026-12-21T11:00:00',33:p,35:r});
  });
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/distancia';
  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
@@ -1007,5 +1017,43 @@ test('Log externalApiLogs vincula dispatchId a id_klaze e recupera o erro apesar
    assert.match(html,/Campo obrigatório/);
    assert.doesNotMatch(html,/Completude das viagens integradas|Campo inválido/);
   }
+ }
+});
+
+test('Visão diária compara por ID, inclui fila crítica e soma somente excessos',()=>{
+ const rows=[100,200,0].map((plan,i)=>Object.assign(Array(38).fill(null),{
+  0:'2026-12-21',1:'id'+i,2:'m'+i,3:'2026-12-21T06:00:00',4:'G1',5:'A',7:'B'+i,
+  13:30,14:'2026-12-21T07:00:00',16:10,22:20,28:30,30:'2026-12-21T10:00:00',31:70,32:plan
+ }));
+ const c=context([{kind:'tempo',rows}]);
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8');
+ c.location.hash='#tempo/diario';
+ vm.runInNewContext(src+';startDashboard()',c);
+ const html=c.document.main.innerHTML;
+ assert.match(html,/Incluir fila crítica/);
+ assert.match(html,/Ciclo Planejado<\/span><strong>150,0 min/);
+ assert.match(html,/Ciclo médio no período<\/span><strong>160,0 min/);
+ assert.match(html,/T4 médio<\/span><strong>70,0 min/);
+ assert.match(html,/Horas perdidas<\/span><strong>1,00 h/);
+ assert.equal(html.split('Δ +10,0').length-1,2);
+ for(const title of ['Cascata do ciclo médio','Distribuição do ciclo','Real x estimado por bloco','Desvio por bloco · Top 5 acima','Desvio por bloco · Top 5 abaixo','Faixas de desvio','Pareto de blocos (horas perdidas)','Horas perdidas por grua'])
+  assert.ok(html.includes(title));
+ assert.doesNotMatch(html,/NaN|Infinity/);
+});
+
+test('Data inicial por tela e alternância de configuração',()=>{
+ const rows=[Object.assign(Array(38).fill(null),{0:'2026-12-21',1:'id',2:'m',3:'2026-12-21T06:00:00',4:'G1',5:'A',14:'2026-12-21T07:00:00',16:10,30:'2026-12-21T10:00:00',31:30})];
+ const c=context([{kind:'tempo',rows}]);
+ let change;
+ c.window.addEventListener=(ev,fn)=>{if(ev==='hashchange')change=fn;};
+ c.location.hash='#tempo/carga';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ for(const [route,model] of Object.entries({carga:'loading',descarga:'end',distancia:'end',aderencia:'allocation',aderenciaDia:'allocation',qualidade:'allocation',diario:'allocation'})){
+  c.location.hash='#tempo/'+route;change();
+  assert.ok(c.document.main.innerHTML.includes('value="'+model+'" selected'),route);
+ }
+ for(const route of ['documentacao','parametros']){
+  c.location.hash='#tempo/'+route;change();
+  assert.ok(c.document.main.innerHTML.includes('href="#tempo/'+route+'" aria-current="page"'));
  }
 });

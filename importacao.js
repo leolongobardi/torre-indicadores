@@ -253,7 +253,9 @@ const Fonte=(()=>{
       layout=fields.map(k=>names.indexOf(k));
       if(layout.includes(-1))throw Error('Colunas ausentes no extrato Klaze: '+fields.filter((_,i)=>layout[i]<0).join(', '));
       const extras=[['grua klabin'],['destino smart'],['origem smart','origem maxtrack','origem klaze','origem','area origem'],['placa maxtrack','placa veiculo','placa caminhao','placa','placa klaze'],['transportador','transportadora','transportadora maxtrack','transportador maxtrack','transportadora klaze','transportador klaze','codigo transportadora']].map(options=>options.map(k=>names.indexOf(k)).find(i=>i>=0)??-1);
-      while(extras.at(-1)===-1)extras.pop();
+      if(names.includes('destino realizado')||names.includes('destino klaze')){
+       extras.push(names.indexOf('destino klaze'),names.indexOf('destino realizado'),names.indexOf('destino smart'));
+      }else while(extras.at(-1)===-1)extras.pop();
       layout.push(...extras);
       found=true;
       continue;
@@ -305,9 +307,10 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
-     if([35,36,37,38,39,40].includes(layout.length)){
+     if([35,36,37,38,39,40,43].includes(layout.length)){
       const values=layout.map((col,i)=>i===2||(i>=10&&i<=30&&(i-10)%3!==2)?date(cells[col],mac):
        i>=10&&i!==33&&i<35?num(cells[col]):val(cells[col]));
+      if(layout.length===43)values[36]=values[41]||values[40];
       // Uma exportação acumulada pode trazer outro layout no mesmo arquivo.
       // A troca de data por grua identifica o trecho. Os pares têm fim antes do início.
       if(!values[2]&&date(cells[layout[3]],mac)){

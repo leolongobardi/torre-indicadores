@@ -430,3 +430,8 @@ a.cycle-guide:hover,a.cycle-guide:focus-visible{background:#0b4533}
 .km-days i,.km-key span:before{background:#7794ac}
 .km-days>div>div>div+div i,.km-key span+span:before{background:#137755}
 @media print{.km-days{max-height:none;overflow:visible}.km-days>div{break-inside:avoid}.integration-tabs a:not([aria-current]){display:none}}
+.overview-svg,.plan-plot{display:block;margin:auto;font:11px system-ui;font-variant-numeric:tabular-nums}
+.overview-svg{width:100%;max-width:700px}
+.overview-svg circle:hover,.overview-svg rect:hover{opacity:1;stroke:#17372d;stroke-width:1.5}
+.plan-plot text{font-weight:600;paint-order:stroke;stroke:#ffffff33;stroke-width:1}
+@media print{.plan-plot{width:100%;height:auto}.cycle-periods .plot-scroll>div{min-width:0!important}}
