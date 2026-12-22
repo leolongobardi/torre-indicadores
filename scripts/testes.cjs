@@ -242,7 +242,7 @@ test('Aderência classifica IDs repetidos, erros e viagens sem envio',()=>{
  assert.deepEqual(reasons,[['Dados inválidos ou obrigatórios',1],['Não enviado para MAX',1]]);
 });
 
-test('Completude cruza só IDs integrados, reúne etapas entre dias e aparece só na Aderência',()=>{
+test('Completude cruza só IDs integrados, reúne etapas entre dias e aparece só em Qualidade',()=>{
  const first='2026-12-01', second='2026-12-02';
  const klaze=[[first,'A'],[second,'a'],[second,'b'],[second,'c'],[second,'d'],[second,'e']];
  const max=[[null,'a','sim'],[null,'b','sim'],[null,'c','nao'],[null,'e','sim']];
@@ -258,14 +258,14 @@ test('Completude cruza só IDs integrados, reúne etapas entre dias e aparece s�
  const testCatalog=[{kind:'klaze-integracao',rows:klaze},{kind:'max-integracao',rows:max}];
  const source=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('adherenceCatalog=[]','adherenceCatalog=testCatalog');
  const sources=[{kind:'tempo',id:'ciclo',rows}];
- for(const route of ['aderencia','aderenciaDia']){
+ for(const route of ['aderencia','aderenciaDia','qualidade']){
   const c=context(sources);
   c.testCatalog=testCatalog;
   c.location.hash='#tempo/'+route;
   vm.runInNewContext(source+';startDashboard()',c);
   const html=c.document.main.innerHTML;
-  if(route==='aderencia'){
-   assert.ok(html.indexOf('Integração por dia')<html.indexOf('Completude das viagens integradas'));
+  if(route==='qualidade'){
+   assert.doesNotMatch(html,/Motivos da não integração/);
    assert.match(html,/Completude no recorte<\/span><strong>33,3%/);
    assert.match(html,/T3 · 2 de 3 viagens integradas · 66,7%/);
   }else assert.doesNotMatch(html,/Completude das viagens integradas/);
@@ -464,6 +464,7 @@ test('Carregamento Diário consolida a chegada por grua e preserva retornos do c
   const page=c.document.main.innerHTML, modal=c.window.abrir();
   assert.match(page,/registros válidos<\/span><strong>2</);
   assert.match(page,/1 chegada duplicada/);
+  assert.match(page.split("Top 5 ofensores por mesorregião")[0],/Top 5 ofensores por grua[\s\S]*GR01[\s\S]*0,2 h perdidas/);
   assert.match(page,/Top 5 ofensores por mesorregião[\s\S]*Região Leste[\s\S]*0,2 h perdidas/);
   assert.match(modal,/Bloco B01/);
   assert.doesNotMatch(modal,/B08/);
@@ -969,5 +970,42 @@ test('T4 MA01 · limites antes da média horária, em todo o histórico e nas s�
   assert.equal(s['Descarga T4'].filter(r=>r.at(-1)).length,expected.length/30);
   assert.equal(s['Quadrante por transportador'][0][1],expected.length/30);
   assert.ok(s['Top 05 descargas ofensores'].every(r=>include||r[4]<=hi));
+ }
+});
+
+test('Distância compara pares positivos, preserva sinais e exclui KM incompleto',()=>{
+ const rows=[[100,130],[100,80],[0,500],[null,50],[200,null]].map(([p,r],i)=>{
+  const row=Array(37).fill(null);
+  return Object.assign(row,{0:'2026-12-21',1:'id'+i,3:'2026-12-21T08:00:00',7:'B01',8:'M1',33:p,35:r});
+ });
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/distancia';
+ vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ const html=c.document.main.innerHTML;
+ assert.match(html,/3 sem par de km positivo/);
+ assert.match(html,/210,0 km/);
+ assert.match(html,/\+10,0 km/);
+ assert.match(html,/\+5,0% do plano/);
+ assert.match(html,/30,0 km excedentes/);
+ assert.doesNotMatch(html,/NaN|Infinity/);
+});
+
+test('Log externalApiLogs vincula dispatchId a id_klaze e recupera o erro apesar de reenvio',async()=>{
+ const csv='id;dispatchId;responseData.success;responseData.message;timestamp\n'+
+  'x; ABC ;false;Campo obrigatório;2026-12-20\nx;abc;true;OK;2026-12-21\nx;def;false;Campo inválido;2026-12-21';
+ const log=await Fonte.spreadsheet('max-integracao',new File([csv],'externalApiLogs_2026.csv'));
+ const rows=['abc','def','xyz'].map(id=>Object.assign(Array(37).fill(null),{0:'2026-12-21',1:id,2:id==='def'?'real':null,3:'2026-12-21T08:00:00',9:'Talhao'+id,36:'GR1'}));
+ for(const route of ['aderencia','aderenciaDia','qualidade']){
+  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/'+route;c.testCatalog=[log];
+  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('adherenceCatalog=[]','adherenceCatalog=testCatalog')+';startDashboard()',c);
+  const html=c.document.main.innerHTML;
+  if(route==='qualidade'){
+   assert.match(html,/Completude das viagens integradas/);
+   assert.doesNotMatch(html,/Motivos da não integração/);
+  }else{
+   assert.match(html,/2 de 3 IDs com log/);
+   assert.match(html,/Talhaoabc/);
+   assert.match(html,/Campo obrigatório/);
+   assert.doesNotMatch(html,/Completude das viagens integradas|Campo inválido/);
+  }
  }
 });

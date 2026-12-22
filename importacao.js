@@ -71,14 +71,14 @@ const Fonte=(()=>{
  const logColumns=cells=>{
   const names=cells.map(v=>key(v).replace(/ /g,''));
   const find=aliases=>aliases.map(n=>names.indexOf(n)).find(i=>i>=0)??-1;
-  return [find(['dispatchid','idviagem','iddaviagem','id','idklaze','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
+  return [find(['dispatchid','bodydispatchid','requestdatadispatchid','requestdatabodydispatchid','idviagem','iddaviagem','idklaze','id','tripid','viagemid','requestdataid','requestdatatripid','responsedataid','requestdataidviagem']),
    find(['responsedatasuccess']),find(['responsedatamessage']),find(['bodytalhao','talhao']),find(['timestamp','datahora','data']),find(['bodyprefixoveiculo','prefixoveiculo','prefixo']),find(['message'])];
  };
  const maxLogRow=(cells,cols,mac)=>{
   const [id,success,responseMessage,talhao,stamp,prefixo,message]=cols.map(i=>cells[i]);
   return val(id)?[day(date(typeof stamp==='string'?stamp.trim():stamp,mac)),val(id),key(success),val(responseMessage),val(talhao),val(prefixo),...(cols[6]>=0?[val(message)]:[])]:null;
  };
- const validLogColumns=cols=>cols.slice(0,3).every(i=>i>=0);
+ const validLogColumns=cols=>cols[0]>=0&&cols[2]>=0;
  const csvSeparators=[',',';','\t','|'];
  function readCsv(source,delimiter){
   const rows=[];
@@ -119,7 +119,7 @@ const Fonte=(()=>{
    });
    if(delimiter){headerIndex=i;break;}
   }
-  if(!delimiter)throw Error('MAX CSV: não encontrei dispatchId, responseData.success e responseData.message no cabeçalho.');
+  if(!delimiter)throw Error('MAX CSV: não encontrei dispatchId e responseData.message no cabeçalho.');
   const input=headerIndex?source.replace(new RegExp('^(?:[^\\r\\n]*(?:\\r\\n|\\n|\\r)){'+headerIndex+'}'),''):source;
   const [head,...data]=readCsv(input,delimiter);
   const cols=logColumns(head),rows=[];

@@ -226,15 +226,18 @@ const TempoCiclo=(()=>{
  function loadingMinutes(rows){
   return sum(rows.filter(r=>r[4]===2&&r[5]?.trim().toLowerCase()==='carregamento').map(r=>r[8]));
  }
- const integrationId=id=>String(id??'').trim().toLowerCase();
+ const integrationId=id=>String(id??'').replace(/[\u200B-\u200D\uFEFF]/g,'').trim().replace(/^['"]|['"]$/g,'').trim().toLowerCase();
  const unsentYard=trip=>trip[9]?trip[9]==='Pátio':/^MA/i.test(String(trip[4]??'').trim());
  function integration(klaze,max,collect,dailyOnly=false){
   const isSuccess=s=>['sim','true','1','yes'].includes(s);
-  const attempts=new Map();
+  const attempts=new Map(), errors=new Map();
   const counts=()=>dailyOnly?[0,0,0,0]:[0,0,0];
-  for(const [,id,success,message,talhao,,logMessage] of max){
+  for(const [date,id,success,message,talhao,,logMessage] of max){
    const key=integrationId(id), previous=attempts.get(key);
    const routeError=dailyOnly&&/rota\.areaDestino/i.test(logMessage??'');
+   // Sem ID Maxtrack, preservar a falha explicativa mesmo após um novo envio com sucesso.
+   if(key&&message?.trim()&&!isSuccess(success)&&(!errors.has(key)||(date||'')>=errors.get(key).date))
+    errors.set(key,{success,message,talhao,logMessage,routeError,date:date||''});
    if(key&&(!previous||(!previous.routeError&&(routeError||!isSuccess(previous.success))))){
     attempts.set(key,{success,message,talhao,logMessage,routeError});
    }
@@ -245,7 +248,7 @@ const TempoCiclo=(()=>{
    if(/timeout|timed out|conexao|connection|indispon|network|gateway/.test(s))return 'Conexão ou indisponibilidade';
    if(/401|403|unauthor|forbidden|autentic|credencia/.test(s))return 'Autenticação ou permissão';
    if(/nao encontr|not found|nao cadastrad|inexistente/.test(s))return 'Cadastro ou registro ausente';
-   if(/invalid|obrigator|required|validacao|formato/.test(s))return 'Dados inválidos ou obrigatórios';
+   if(/invalid|obrigator|required|validacao|formato|must be|should not be empty|nao pode ser (nulo|vazio)/.test(s))return 'Dados inválidos ou obrigatórios';
    return 'Outros';
   };
   const invalidReason=message=>{
@@ -266,7 +269,8 @@ const TempoCiclo=(()=>{
    if(!key||seen.has(key))continue;
    seen.add(key);
    const row=daily.get(day)??counts();
-   const attempt=attempts.get(key);
+   const primary=attempts.get(key);
+   const attempt=trip.length>=12&&!trip[11]&&!primary?.routeError?(errors.get(key)??primary):primary;
    const status=trip.length>=12?(trip[11]?0:attempt?1:dailyOnly&&unsentYard(trip)?3:2):!attempt?(dailyOnly&&unsentYard(trip)?3:2):!attempt.routeError&&isSuccess(attempt.success)?0:1;
    row[status]++;
    daily.set(day,row);
@@ -285,7 +289,7 @@ const TempoCiclo=(()=>{
    if(status){
     reasons.set(reason,(reasons.get(reason)??0)+1);
     if(reason==='Dados inválidos ou obrigatórios'){
-     const plot=attempt.talhao??(dailyOnly?trip[2]:null)??'Talhão não informado';
+     const plot=(trip.length>=12?trip[2]:null)||attempt.talhao||(dailyOnly?trip[2]:null)||'Talhão não informado';
      byTalhao.set(plot,(byTalhao.get(plot)??0)+1);
      invalidDetails.set(detail,(invalidDetails.get(detail)??0)+1);
     }
@@ -314,6 +318,6 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ return {loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

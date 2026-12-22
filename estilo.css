@@ -415,3 +415,18 @@ a.cycle-guide:hover,a.cycle-guide:focus-visible{background:#0b4533}
  .t4-pair .filters{margin:0 0 10px}
  .t4-pair>.panel:last-child .plot-scroll{margin-top:74px}
 }
+
+.integration-tabs{display:flex;gap:3px;padding:4px;background:#e5efe9;border-radius:10px;margin-left:auto}
+.integration-tabs a{padding:8px 11px;text-decoration:none;color:#174c39;font-size:13px;font-weight:650;border-radius:7px}
+.integration-tabs a[aria-current]{background:#17543e;color:white}
+.top:has(.integration-tabs){flex-wrap:wrap}
+.km-key{display:flex;gap:14px;font-size:12px;margin:10px 0}
+.km-key span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.km-days{max-height:385px;overflow:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.km-days>div{display:grid;grid-template-columns:80px 1fr 72px;gap:6px;align-items:center;border-top:1px solid #e4ede8;padding:6px 0}
+.km-days>div>b{text-align:right}
+.km-days>div>div>div{display:flex;gap:5px;align-items:center;padding-right:68px;white-space:nowrap}
+.km-days i{height:9px;flex:none;border-radius:2px}
+.km-days i,.km-key span:before{background:#7794ac}
+.km-days>div>div>div+div i,.km-key span+span:before{background:#137755}
+@media print{.km-days{max-height:none;overflow:visible}.km-days>div{break-inside:avoid}.integration-tabs a:not([aria-current]){display:none}}
