@@ -177,6 +177,19 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
   assert.deepEqual(rows,source.rows);
   assert.deepEqual(rows.map(r=>r[37]),['R1','K2',null]);
  }
+ {
+  const {fields,row,r,alt}=destinationFixture();
+  const zip=new JSZip();
+  zip.file('xl/worksheets/sheet1.xml','<worksheet>'+row([...fields,'destino_klaze','destino_realizado','T1 programado (km)','T1 realizado (km)','T3 programado (km)','T3 realizado (km)'])+
+   row([...r,'K1','R1',100,110,50,45])+row([...alt,'R1','',100,90,50,''])+'</worksheet>');
+  const source=await Fonte.spreadsheet('tempo',new File([await zip.generateAsync({type:'uint8array'})],'Trechos.xlsx'));
+  const {rows,...meta}=source;
+  assert.deepEqual(rows.map(r=>r.slice(44)),[[100,110,50,45],[100,90,50,null]]);
+  const revision=(await (await send()).json()).revision;
+  assert.equal((await mutate('PUT',source.id,{revision,source:meta,content:gzipSync(JSON.stringify(rows)).toString('base64')})).status,201);
+  const saved=await (await send('/'+source.id)).json();
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(saved.content,'base64'))),rows);
+ }
  const grid=[TempoCiclo.limits,[['MA1','Campo','Curta']]];
  const write=(revision=0)=>{const body=JSON.stringify({revision,grid});return send('/tempo-config',{method:'PUT',body,headers:{Origin:'https://torre.example','Content-Type':'application/json','Content-Length':String(body.length)}});};
  assert.equal((await write()).status,200);
@@ -1080,4 +1093,21 @@ test('Data inicial por tela e alternância de configuração',()=>{
   c.location.hash='#tempo/'+route;change();
   assert.ok(c.document.main.innerHTML.includes('href="#tempo/'+route+'" aria-current="page"'));
  }
+});
+
+test('Distância por trecho mantém amostras independentes e detalha até o prefixo',()=>{
+ const rows=[[100,110,50,45],[100,90,50,null],[null,null,0,45]].map((leg,i)=>{
+  const row=Object.assign(Array(44).fill(null),{0:'2026-12-21',1:'id'+i,3:'2026-12-21T08:00:00',6:'CM'+i,7:'B01',8:'M1',30:'2026-12-21T11:00:00',37:'P1'});
+  return row.concat(leg);
+ });
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/distancia';
+ const source=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('let distanceFilters={};',`window.matrices=()=>{baseAudit={sheets:[],params:[],figures:[]};distanceReport();return Object.fromEntries(baseAudit.sheets.map(s=>[s.title,s.rows]));};let distanceFilters={};`);
+ vm.runInNewContext(source+';startDashboard()',c);
+ const sheets=c.window.matrices(),tree=sheets['Matriz por mesorregião'];
+ assert.equal(tree.length,5);
+ assert.deepEqual(Array.from(tree[0].slice(9)),[2,100,100,90,0,10,1,50,45,90,-5,0]);
+ assert.deepEqual(Array.from(tree[1].slice(0,3)),['M1','B01',null]);
+ assert.deepEqual(Array.from(tree[2].slice(0,3)),['M1','B01','CM0']);
+ assert.deepEqual(Array.from(sheets['Matriz por destino'][0].slice(7)),Array.from(tree[0].slice(9)));
+ assert.doesNotMatch(c.document.main.innerHTML,/NaN|Infinity/);
 });

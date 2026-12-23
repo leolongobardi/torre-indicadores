@@ -2451,11 +2451,75 @@ function baseTempoTrips(all,trips,summary,filters){
   })));
 }
 let distanceFilters={};
+const kmLegs=[['Total do ciclo',33,35],['T1 · Trajeto vazio',44,45],['T3 · Trajeto carregado',46,47]];
+function kmStats(rows,[,p,r]){
+ let count=0,plan=0,real=0,absolute=0,avg=0,m2=0;
+ for(const row of rows){
+  if(!(row[p]>0&&row[r]>0))continue;
+  count++;plan+=row[p];real+=row[r];
+  const delta=row[r]-row[p],diff=delta-avg;
+  absolute+=Math.abs(delta);
+  avg+=diff/count;
+  m2+=diff*(delta-avg);
+ }
+ return count?[count,plan/count,real/count,Math.max(0,100*(1-absolute/plan)),avg,Math.sqrt(Math.max(0,m2/count))]:[0,null,null,null,null,null];
+}
+function distanceLevels(scope){
+ const names=['IDs','Programado','Realizado','Acurácia','Desvio médio','Desvio padrão'];
+ const all=kmLegs.map(leg=>kmStats(scope,leg));
+ const available=all[1][0]+all[2][0]>0;
+ const legs=distanceFilters.view?distanceFilters.view==='legs':available;
+ const status=kmLegs.map(([label],i)=>'<div><span>'+label+'</span><b>'+f(all[i][0],0)+' / '+f(scope.length,0)+'</b><small>viagens comparáveis</small></div>').join('');
+ const coverage=panel('Cobertura das distâncias','Cada trecho exige quilômetros programados e realizados positivos no mesmo ID.',
+  '<div class="km-coverage">'+status+'</div>'+
+  (!available?note('Sem pares de distância por trecho neste recorte. A visão Total usa os quilômetros do ciclo. T1 e T3 ficam sem valor até a importação das distâncias por trecho.'):'')+
+  '<details class="km-info"><summary>Campos de importação e fórmulas</summary><p>Na base 01 de Tempo de Ciclo, use as colunas <b>T1 programado (km)</b>, <b>T1 realizado (km)</b>, <b>T3 programado (km)</b> e <b>T3 realizado (km)</b>. Os tempos de viagem e a distância total não são rateados.</p><p>As matrizes mostram médias em km por viagem. Desvio = realizado − programado. Desvio padrão populacional dos desvios, em km. Acurácia = 100 × (1 − soma dos desvios absolutos ÷ soma dos km programados), com piso de 0%. Os totais são recalculados por ID. O gráfico diário usa somas.</p><p>O prefixo realizado tem prioridade sobre o programado. Para destino, usamos destino_realizado, depois destino_klaze. Arquivos anteriores usam Destino_SMART.</p></details>');
+ const metrics=a=>a.map((v,i)=>'<span'+(i===4&&v?' class="'+(v>0?'km-over':'km-under')+'"':'')+'>'+(v==null?'—':(i===4&&v>0?'+':'')+f(v,i?1:0)+(i===3?'%':''))+'</span>').join('');
+ const head=kmLegs.map(([n],i)=>'<div class="km-set km-set-'+i+'"><strong>'+n+'</strong>'+names.map(v=>'<span>'+v+'</span>').join('')+'</div>').join('');
+ const body=stats=>stats.map((a,i)=>'<div class="km-set km-set-'+i+'">'+metrics(a)+'</div>').join('');
+ const prefix=r=>r[6]||r[5]||'Sem prefixo';
+ const matrix=dest=>{
+  const sets=dest?[r=>r[37]||'Sem destino']:[r=>r[8]||'Sem mesorregião',r=>r[7]||'Sem bloco',prefix];
+  const sheet=[];
+  function branch(rows,level,path){
+   const expandable=level<sets.length-1;
+   return [...group(rows,sets[level])].sort(([a],[b])=>a.localeCompare(b,'pt-BR',{numeric:true})).map(([label,list])=>{
+    const results=kmLegs.map(leg=>kmStats(list,leg));
+    const route=[...path,label];
+    if(baseAudit)sheet.push([...route,...Array(sets.length-route.length).fill(null),...results.flat()]);
+    const row='<span class="km-label">'+text(label)+'</span>'+body(results);
+    const cls='km-row depth-'+level;
+    return expandable?'<details><summary class="'+cls+'">'+row+'</summary>'+branch(list,level+1,route)+'</details>':'<div class="'+cls+'">'+row+'</div>';
+   }).join('');
+  }
+  const tree=branch(scope,0,[]);
+  if(baseAudit)baseSheet(dest?'Matriz por destino':'Matriz por mesorregião',[...(dest?['Destino']:['Mesorregião','Bloco','Prefixo']),...kmLegs.flatMap(([name])=>names.map(n=>name+' · '+n))],sheet);
+  return panel(dest?'Distância por destino':'Distância por mesorregião',dest?'Médias por local de destino · km por viagem':'Expanda a mesorregião e o bloco para ver os prefixos · km por viagem',
+   '<div class="km-matrix"><div class="km-row km-header"><span class="km-label">'+(dest?'Destino':'Mesorregião / Bloco / Prefixo')+'</span>'+head+'</div>'+tree+
+   '<div class="km-row km-sum"><span class="km-label">Total do recorte</span>'+body(all)+'</div></div>');
+ };
+ if(baseAudit)baseSheet('Trechos por ID',['Data','ID Klaze','Mesorregião','Bloco','Prefixo','Destino','T1 programado (km)','T1 realizado (km)','T3 programado (km)','T3 realizado (km)'],scope.map(r=>[r[0],r[1],r[8],r[7],prefix(r),r[37],r[44],r[45],r[46],r[47]]));
+ return coverage+'<div class="km-levels"><div class="km-choice"><strong>Matrizes de desempenho</strong><label><input type="radio" name="km-view" data-change="km-view" value="total" '+(!legs?'checked':'')+'>Total</label><label><input type="radio" name="km-view" data-change="km-view" value="legs" '+(legs?'checked':'')+'>T1 e T3</label></div>'+matrix(false)+matrix(true)+'</div>';
+}
+function distanceDaily(days){
+ const cap=days.reduce((m,d)=>Math.max(m,d[2],d[3]),1);
+ const cell=68,w=days.length*cell,y=v=>226-184*v/cap;
+ const points=days.map(([day,n,p,r],i)=>{
+  const x=cell*(i+.5);
+  return '<g><title>'+dateBr(day)+' · '+n+' viagens · Planejado '+f(p)+' km · Realizado '+f(r)+' km · Δ '+f(r-p)+' km</title>'+
+   '<rect x="'+(x-20)+'" width="40" y="'+y(r)+'" height="'+(226-y(r))+'" rx="3" fill="#147757"/>'+
+   svgText(x,21,f(Math.round(r),0))+svgText(x,245,iso(day))+'</g>';
+ });
+ const line=days.map((d,i)=>cell*(i+.5)+','+y(d[2])).join(' ');
+ const dots=days.map(([day,n,p],i)=>'<circle cx="'+cell*(i+.5)+'" cy="'+y(p)+'" r="4" fill="#b95623" stroke="white"><title>'+dateBr(day)+' · Meta '+f(p)+' km</title></circle>');
+ return panel('Planejado e realizado por dia','Quilômetros totais das viagens comparáveis · rótulos do realizado',
+  legend([['#147757','Realizado · colunas'],['#b95623','Planejado · linha de meta']])+'<div class="plot-scroll"><svg class="plan-plot" width="'+w+'" height="256" viewBox="0 0 '+w+' 256" role="img" aria-label="Distância diária em km">'+points.join('')+'<polyline points="'+line+'" fill="none" stroke="#b95623" stroke-width="2.5"/>'+dots.join('')+'</svg></div>');
+}
 function distanceReport(){
  const header=heading('Análise de Distância','DMT TOTAL × Distância Total (Km)_maxtrack','');
  if(!wideTempo())return header+tempoImportPrompt();
  const rows=datedTempo(), filters=distanceFilters;
- const dimensions=[['meso','Mesorregião',r=>r[8]],['bloco','Bloco',r=>r[7]],['grua','Grua Carregada',TempoCiclo.craneFor],['destino','Destino',r=>r[37]]];
+ const dimensions=[['meso','Mesorregião',r=>r[8]],['bloco','Bloco',r=>r[7]],['grua','Grua Carregada',TempoCiclo.craneFor],['destino','Destino',r=>r[37]],['prefixo','Prefixo',r=>r[6]||r[5]]];
  const controls='<div class="filters">'+['inicio','fim'].map((key,i)=>'<label>'+['De','Até'][i]+'<input type="date" data-change="km-'+key+'" value="'+text(filters[key]||'')+'"></label>').join('')+
   dimensions.map(([key,label,get])=>select('km-'+key,label,filters[key]||'',[['','Todos'],...[...new Set([...rows.map(r=>get(r)),filters[key]].filter(Boolean))].sort().map(n=>[n,n])])).join('')+
   '<button data-km-clear>Limpar filtros</button></div>';
@@ -2475,25 +2539,23 @@ function distanceReport(){
  const detail=r=>[r[0],r[1],r[6]||r[5],r[7],r[8],r[33],r[35],delta(r),100*delta(r)/r[33]];
  baseSheet('Distância por viagem',columns,valid.map(detail));
  baseSheet('Sem par comparável',columns.slice(0,7),scope.filter(r=>!(r[33]>0&&r[35]>0)).map(r=>detail(r).slice(0,7)));
- if(!valid.length)return header+controls+cards+note('Nenhuma viagem com as duas distâncias positivas neste recorte.');
+ const matrices=distanceLevels(scope);
+ if(!valid.length)return header+controls+cards+matrices+note('Nenhuma viagem com as duas distâncias positivas neste recorte.');
  const groups=i=>[...group(valid,r=>r[i]||'Sem informação')].map(([name,list])=>[name,...stats(list)]);
  const days=groups(0).sort((a,b)=>a[0].localeCompare(b[0]));
  const blocks=groups(7).sort((a,b)=>b[6]-a[6]);
  const regions=groups(8).sort((a,b)=>b[6]-a[6]);
  const metrics=['Viagens','Planejado (km)','Realizado (km)','Δ km','Δ %','Excesso (km)'];
  for(const [name,data] of [['Dia',days],['Bloco',blocks],['Mesorregião',regions]])baseSheet('Distância por '+name,[name,...metrics],data);
- const max=days.reduce((m,r)=>Math.max(m,r[2],r[3]),1);
  const change=n=>'<b style="color:'+(n>0?'#ab4624':'#137354')+'">'+signed(n)+'</b>';
- const trend=panel('Planejado e realizado por dia','Quilômetros totais das viagens comparáveis.',
-  '<div class="km-key"><span>Planejado</span><span>Realizado</span></div><div class="km-days">'+days.map(([day,n,p,r,d])=>
-  '<div><span>'+dateBr(day)+'</span><div>'+[p,r].map(v=>'<div><i style="width:'+100*v/max+'%"></i>'+f(v)+'</div>').join('')+'</div>'+change(d)+'</div>').join('')+'</div>');
+ const trend=distanceDaily(days);
  const excess=regions.filter(r=>r[6]>0).slice(0,10);
  const top=panel('Excesso por mesorregião','Até 10 regiões com mais quilômetros acima do plano, sem compensar trajetos menores.',
   excess.length?rankBars(excess.map(r=>({label:r[0],value:r[6],color:'#b85d32'})),'value',km):note('Nenhuma viagem excedeu o plano.'));
  const breakdown=panel('Distância por bloco','Ordenação pelo excesso acumulado. O desvio líquido inclui trajetos menores que o planejado.',
   table(['Bloco',...metrics],blocks.map(([b,n,p,r,d,pct,x])=>[text(b),f(n,0),f(p),f(r),change(d),change(pct)+'%',f(x)])));
  const trips=valid.filter(r=>delta(r)>0).sort((a,b)=>delta(b)-delta(a)).slice(0,10);
- return header+controls+cards+'<div class="field-pair">'+trend+top+'</div>'+breakdown+
+ return header+controls+cards+trend+matrices+top+breakdown+
   panel('10 maiores excessos por viagem','Desvio percentual = (realizado − planejado) ÷ planejado × 100. A base de dados inclui as viagens desconsideradas em aba separada.',
    table(columns,trips.map(detail).map(([day,id,prefix,b,m,p,r,d,pct])=>[dateBr(day),...[id,prefix,b,m].map(x=>text(x||'—')),f(p),f(r),change(d),change(pct)+'%'])));
 }
@@ -3137,7 +3199,7 @@ function baseSourceContext(mode){
   activeFiles.map(s=>[s.kind,s.name,s.start,s.end,s.count??s.rows.length,s.skipped]));
  if(route==='importacao'||route==='cercas'){
   for(const source of activeFiles){
-   const headers=source.kind==='tempo'&&source.rows[0]?.length>=36?['Dia','ID Klaze','ID Maxtrack','Contratação','grua_programada_klaze','Prefixo programado','Prefixo realizado','Bloco','Meso','Talhão','Progresso',...['T1','T2.1','T2.2','T2.3','T2.4','T3','T4'].flatMap(k=>[k+' início',k+' fim',k+' min']),'Estimado','DMT','Grua realizada','KM realizado',...(source.rows[0].length>=37?['Grua Klabin']:[]),...(['Destino','Origem','Placa','Transportador','destino_klaze','destino_realizado','Destino_SMART'].slice(0,Math.max(0,source.rows[0].length-37)))]:columnsOf[source.kind]??columnsOf[source.kind==='klaze-integracao'?'klaze':'maxLog'];
+   const headers=source.kind==='tempo'&&source.rows[0]?.length>=36?['Dia','ID Klaze','ID Maxtrack','Contratação','grua_programada_klaze','Prefixo programado','Prefixo realizado','Bloco','Meso','Talhão','Progresso',...['T1','T2.1','T2.2','T2.3','T2.4','T3','T4'].flatMap(k=>[k+' início',k+' fim',k+' min']),'Estimado','DMT','Grua realizada','KM realizado',...(source.rows[0].length>=37?['Grua Klabin']:[]),...(['Destino','Origem','Placa','Transportador','destino_klaze','destino_realizado','Destino_SMART','T1 programado (km)','T1 realizado (km)','T3 programado (km)','T3 realizado (km)'].slice(0,Math.max(0,source.rows[0].length-37)))]:columnsOf[source.kind]??columnsOf[source.kind==='klaze-integracao'?'klaze':'maxLog'];
    const withCrane=source.kind==='tempo'&&source.rows[0]?.length>=36;
    baseSheet(source.name?.replace(/\.(xlsm|xlsx|csv)$/i,'')??source.kind,withCrane?[...headers,'Grua Carregada']:headers,
     withCrane?source.rows.map(r=>[...r,TempoCiclo.craneFor(r)]):source.rows);
@@ -3250,6 +3312,12 @@ function exportReportHtml(){
  try{
   exportingReport=true;charts=[];
   snapshot.innerHTML=reportFor(nav());
+  for(const matrix of snapshot.querySelectorAll('.km-levels')){
+   const total=matrix.querySelector('[value="total"]:checked');
+   matrix.querySelectorAll(total?'.km-set-1,.km-set-2':'.km-set-0').forEach(node=>node.remove());
+   if(total)matrix.classList.add('km-total-static');
+   matrix.querySelector('.km-choice').remove();
+  }
   snapshot.querySelectorAll('.report-private, details:has(.report-private), .filters, .pagination, .tabs, input, select, textarea, form, script, iframe, object, embed')
    .forEach(node=>node.remove());
   document.body.append(snapshot);
@@ -3392,7 +3460,7 @@ main.addEventListener('change',e=>{
   render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
  }
  if(k?.startsWith('km-')){
-  distanceFilters[k.slice(3)]=e.target.value;render();return;
+  distanceFilters[k.slice(3)]=e.target.value;if(k!=='km-view')render();return;
  }
  if(k?.startsWith('aderencia-')){
   adherenceFilters[k.slice('aderencia-'.length)]=e.target.value;

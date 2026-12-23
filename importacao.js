@@ -256,6 +256,25 @@ const Fonte=(()=>{
       if(names.includes('destino realizado')||names.includes('destino klaze')){
        extras.push(names.indexOf('destino klaze'),names.indexOf('destino realizado'),names.indexOf('destino smart'));
       }else while(extras.at(-1)===-1)extras.pop();
+      // Não confundir as durações Maxtrack com as distâncias por perna.
+      const legs=['t1','t3'].flatMap((stage,i)=>['programado','realizado'].map((mode,j)=>{
+       const leg=i?'carregado':'vazio';
+       return names.findIndex(n=>{
+        const terms=n.split(' ');
+        if(!terms.includes(stage)&&!terms.includes(leg))return false;
+        if(/tempo|inicio|fim|velocidade/.test(n))return false;
+        const distance=/\b(km|dmt|distancia)\b/.test(n);
+        const planned=/programad|planejad|previst|estimad|klaze/.test(n);
+        const actual=/realizad|\breal\b|executad|maxtrack/.test(n);
+        if(!distance&&!n.startsWith(stage+' '))return false;
+        return j?actual&&!planned:planned||(!actual&&terms.includes('dmt'));
+       });
+      }));
+      if(legs.some(i=>i>=0)){
+       while(extras.length<8)extras.push(-1);
+       layout.legOnlySmart=!names.includes('destino realizado')&&!names.includes('destino klaze');
+       extras.push(...legs);
+      }
       layout.push(...extras);
       found=true;
       continue;
@@ -307,10 +326,11 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='tempo'){
-     if([35,36,37,38,39,40,43].includes(layout.length)){
+     if([35,36,37,38,39,40,43,47].includes(layout.length)){
       const values=layout.map((col,i)=>i===2||(i>=10&&i<=30&&(i-10)%3!==2)?date(cells[col],mac):
-       i>=10&&i!==33&&i<35?num(cells[col]):val(cells[col]));
-      if(layout.length===43)values[36]=values[41]||values[40];
+       (i>=10&&i!==33&&i<35)||i>=43?num(cells[col]):val(cells[col]));
+      if(layout.length===47&&layout.legOnlySmart)values[42]=values[36];
+      else if(layout.length>=43)values[36]=values[41]||values[40];
       // Uma exportação acumulada pode trazer outro layout no mesmo arquivo.
       // A troca de data por grua identifica o trecho. Os pares têm fim antes do início.
       if(!values[2]&&date(cells[layout[3]],mac)){

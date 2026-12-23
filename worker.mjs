@@ -23,6 +23,12 @@ function validRow(r,kind) {
  // Novo extrato preserva destino_klaze, destino_realizado e Destino_SMART em 41–43.
  // O destino efetivo no índice 37 deve corresponder à prioridade usada pelo importador.
  if(kind==='tempo'&&r.length===44&&r[37]!==((typeof r[42]==='string'&&r[42].trim())||(typeof r[41]==='string'&&r[41].trim())||null))return false;
+ if(kind==='tempo'&&r.length===48){
+  if(!r.slice(44).every(numberCell))return false;
+  // Arquivos sem as duas novas colunas ainda podem usar Destino_SMART.
+  if(!r[41]&&!r[42]&&r[37]===r[43])return validRow(r.slice(0,41),kind)&&textCell(r[41])&&textCell(r[42]);
+  return validRow(r.slice(0,44),kind);
+ }
  if(kind==='tempo'&&[36,37,38,39,40,41,44].includes(r.length))return !!r[1]&&timestamp(r[3])&&r[3].startsWith(r[0])&&
   r.every((v,i)=>i===3||(i>=11&&i<=31&&(i-11)%3!==2)?v===null||timestamp(v):i>=11&&i!==34&&i<36?numberCell(v):textCell(v));
  if(kind==='tempo')return (r.length===16||(r.length===20&&r.slice(16).every(textCell)))&&[1,2,3,5,13,14,15].every(i=>textCell(r[i]))&&Boolean(r[5])&&
