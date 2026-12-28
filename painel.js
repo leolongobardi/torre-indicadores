@@ -1355,7 +1355,7 @@ async function readTempoConfig(){
  }
 }
 function settingsHeading(){
- const tabs=['parametros','documentacao'].map((route,i)=>'<a href="#tempo/'+route+'"'+(tempoRoute()===route?' aria-current="page"':'')+'>'+['Parâmetros','Documentação'][i]+'</a>').join('');
+ const tabs=['parametros','documentacao','geocercas'].map((route,i)=>'<a href="#tempo/'+route+'"'+(tempoRoute()===route?' aria-current="page"':'')+'>'+['Parâmetros','Documentação','Cercas da frota'][i]+'</a>').join('');
  return heading('Configuração','Tempo de Ciclo · Regras e métodos','').replace('</header>','<nav class="integration-tabs" aria-label="Configuração">'+tabs+'</nav></header>');
 }
 function tempoConfig(){
@@ -2666,7 +2666,190 @@ function cycleViews(s){
   panel('Pareto de blocos (horas perdidas)','Top 5 · percentual acumulado sobre todas as horas perdidas.',pareto.length?rankBars(pareto,'lost',how):note('Sem excessos.')),
   panel('Horas perdidas por grua','Top 5 · excesso de ciclo por Grua Carregada.',cranes.length?rankBars(cranes,'lost',how):note('Sem excessos.')));
 }
+// Produtividade • estado por sessão, mantido ao alternar as abas.
+const pf={view:0,filter:{},cfg:{rules:[],limit:30},files:new Map(),status:'',ready:false,busy:false};
+const pfUrl='/api/data/telemetria';
+async function pfRequest(path='',data){
+ const r=await fetch(pfUrl+path,{cache:'no-store',signal:controller.signal,...(data?{method:'PUT',body:data}:{})});
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'Falha ao acessar a telemetria.');
+ return r;
+}
+function pfRefresh(){
+ const events=new Map(),areas=new Set(),days=new Set();
+ for(const file of pf.files.values())for(const e of file.events){
+  events.set(JSON.stringify([e.k,e.p,e.a,e.b]),e);
+  for(const [n] of e.areas)areas.add(n);
+  days.add(Produtividade.date(e.a));days.add(Produtividade.date(e.b-1));
+ }
+ pf.events=[...events.values()];pf.names=[...areas].sort();pf.days=[...days].sort();pf.cache=null;
+ pf.filter={from:pf.days[0]||'',to:pf.days.at(-1)||''};
+}
+async function pfRun(task){
+ if(pf.busy)return;
+ pf.busy=true;pf.status='Processando telemetria…';
+ try{await task()}catch(e){pf.status=e.message}
+ finally{pf.busy=false;if(!controller.signal.aborted&&nav()==='tempo')render()}
+}
+function pfLoad(){
+ if(pf.ready||pf.busy||pf.status)return;
+ pfRun(async()=>{
+  if(Repositorio.hosted){
+   pf.cfg=await (await pfRequest('/config')).json();
+   for(const {id} of await (await pfRequest()).json()){
+    const csv=await (await pfRequest('/'+id)).text();
+    try{pf.files.set(id,Produtividade.parse(csv))}catch{pf.invalid=(pf.invalid||0)+1}
+   }
+  }
+  pfRefresh();pf.ready=true;pf.status=pf.invalid?'Arquivos Maxtrack inválidos ignorados — '+pf.invalid:'';
+ });
+}
+function pfUpload(files){
+ pfRun(async()=>{
+  for(const file of files){
+   const bytes=await file.arrayBuffer();
+   let csv=new TextDecoder().decode(bytes);
+   if(csv.includes('�'))csv=new TextDecoder('windows-1252').decode(bytes);
+   const fileData=Produtividade.parse(csv);
+   const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(csv))),b=>b.toString(16).padStart(2,'0')).join('');
+   if(!pf.files.has(id)){
+    if(Repositorio.hosted)await pfRequest('/'+id,csv);
+    pf.files.set(id,fileData);pfRefresh();
+    pf.status='Importado · '+fileData.events.length+' eventos válidos · '+fileData.duplicates+' repetidos · '+fileData.bad+' rejeitados.';
+   }else pf.status='Arquivo já importado.';
+  }
+ });
+ render();
+}
+function pfImport(){
+ pfLoad();
+ return panel('04 · Telemetria Maxtrack','Relatório de Viagem CSV separado por ponto e vírgula. Até 11 MB por arquivo. '+(Repositorio.hosted?'Arquivos compartilhados no portal.':'Modo local válido nesta sessão.'),
+ '<div class="filters"><input aria-label="Telemetria Maxtrack" type="file" multiple accept=".csv" data-pf-file '+(!pf.ready||pf.busy?'disabled':'')+'><a href="#tempo/geocercas">Configurar cercas</a><a href="#tempo/produtividade">Ver produtividade</a></div>'+pfStatus()+
+ (pf.ready?kpis([['Arquivos',pf.files.size],['Eventos únicos',pf.events.length],['Placas',new Set(pf.events.map(e=>e.p)).size],['Cercas',pf.names.length]])+(pf.days.length?'<p>'+dateBr(pf.days[0])+' a '+dateBr(pf.days.at(-1))+'</p>':''):''));
+}
+function pfStatus(){return pf.status?note(text(pf.status))+(!pf.busy&&!pf.ready?'<button data-pf-retry>Tentar novamente</button>':''):''}
+function pfConfig(){
+ pfLoad();
+ const head=settingsHeading()+pfStatus();
+ if(!pf.ready)return head;
+ const rules=new Map(pf.cfg.rules);
+ return head+panel('Cercas da frota','Em T1 e T3, só Cliente, Posto e Pátio operacional autorizam parada produtiva. Em sobreposições vence a maior prioridade. Revise as sugestões antes de homologar.',
+ '<div class="filters"><label>Amarração produtiva (min)<input id="pf-limit" type="number" min="0" max="1440" value="'+pf.cfg.limit+'"></label><label>Buscar cerca<input id="pf-search" type="search"></label>'+
+ (Portal.can('tempo','edit')?'<button data-pf-save>Salvar configuração</button>':'')+'<a href="#tempo/produtividade">Voltar ao indicador</a></div>'+
+ (pf.names.length?table(['Geocerca','Categoria','Parada T1/T3','Prioridade','Origem'],pf.names.map((n,i)=>{
+  const [cat,pr]=rules.get(n)||Produtividade.rule(n);
+  return [text(n),'<select data-pf-cat="'+i+'">'+Produtividade.cats.slice(0,9).map((c,j)=>'<option value="'+j+'" '+(j===cat?'selected':'')+'>'+c+'</option>').join('')+'</select>',cat<3?'Produtiva':'Improdutiva','<input type="number" min="0" max="999" style="width:75px" data-pf-pr value="'+pr+'">',rules.has(n)?'Salva':'Sugestão'];
+ })):'<a href="#tempo/importacao">Importe a telemetria para listar as cercas.</a>'));
+}
+function pfSave(){
+ pfRun(async()=>{
+  const cfg={...pf.cfg,limit:main.querySelector('#pf-limit').valueAsNumber},rules=new Map(cfg.rules);
+  for(const el of main.querySelectorAll('[data-pf-cat]'))rules.set(pf.names[el.dataset.pfCat],[+el.value,el.closest('tr').querySelector('[data-pf-pr]').valueAsNumber]);
+  cfg.rules=[...rules];
+  if(Repositorio.hosted)cfg.revision=(await (await pfRequest('/config',JSON.stringify(cfg))).json()).revision;
+  pf.cfg=cfg;pf.cache=null;pf.status='Configuração salva.';
+ });
+}
+const pfHours=n=>(n/3600).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' h';
+const pfPct=(n,d)=>d>0?(100*n/d).toFixed(1).replace('.',',')+'%':'—';
+const pfList=(xs,k)=>[...new Set(xs.map(x=>x[k]))].sort();
+function pfSelect(k,label,options,v,all=true){
+ return '<label>'+label+'<select data-pf="'+k+'">'+(all?'<option value="">Todos</option>':'')+options.map(o=>'<option '+(v===o?'selected':'')+' value="'+text(o)+'">'+text(o)+'</option>').join('')+'</select></label>';
+}
+function pfSum(xs){
+ const a={n:new Set(),len:0,prod:0,plan:0,valid:0,lost:0,unknown:0,move:0,stop:0,gap:0,off:0,idle:0};
+ for(const x of xs){
+  if(x.id)a.n.add(x.id);
+  for(const k of ['len','prod','plan','lost','unknown','move','stop','gap'])a[k]+=x[k];
+  if(x.plan)a.valid+=x.prod;
+  if(x.motor!=null&&x.prod){
+   const parked=Math.max(0,x.prod-x.move-x.gap);
+   a.idle+=Math.min(parked,Math.max(0,x.motor-x.move));
+   a.off+=parked-Math.min(parked,Math.max(0,x.motor-x.move));
+  }
+ }
+ return a;
+}
+function pfTable(xs,k,title,day=false){
+ const h=pfHours;
+ const rows=[...TempoCiclo.group(xs,x=>day?[x.day,x.p,x.k].join(' · '):x[k])].sort(([a],[b])=>a.localeCompare(b,'pt-BR',{numeric:true})).map(([name,list])=>{
+  const a=pfSum(day?list.filter(x=>x.id):list),o=pfSum(day?list.filter(x=>!x.id):[]);
+  return [text(name)+(day?' · '+text(pfList(list,'op').join(' / '))+' · '+text(pfList(list,'modal').join(' / ')):''),a.n.size,h(a.plan),h(a.len),h(a.prod),h(a.lost),h(a.unknown),pfPct(a.valid,a.plan),pfPct(a.prod,a.len),pfPct(a.len-a.gap,a.len),...(day?[pfPct(a.prod,86400),h(o.move),h(o.stop),h(o.gap)]:[])];
+ });
+ return panel(title,day?'Por dia, placa, prefixo, transportadora e modal. As últimas três colunas mostram períodos fora das etapas registradas.':'Tempos em horas decimais. Disponibilidade calculada apenas sobre contratos válidos.',
+ table([day?'Dia · placa · frota · empresa · modal':title,'Viagens','Contrato','Ciclo','Produtivo','Improdutivo','Indefinido','Disponib.','Prod. ciclo','Cobertura',...(day?['Prod. / 24h','Mov. fora','Parada fora','Lacuna fora']:[])],rows));
+}
+function pfAreas(xs,title){
+ const h=pfHours,total=pfSum(xs);
+ const area=(k)=>[...TempoCiclo.group(xs,x=>x[k])].map(([name,list])=>[name,pfSum(list)]).sort((a,b)=>b[1].len-a[1].len).map(([name,a])=>[text(name),h(a.len),pfPct(a.len,total.len),h(a.move),h(a.stop),h(a.gap),h(a.off),h(a.idle)]);
+ const cols=['Total','Parcela','Movimento','Parada','Sem sinal','Desligado prod.¹','Ocioso prod.¹'];
+ return panel(title,'¹ Estimativa de parada produtiva por estado do motor, priorizando condução com motor ligado. A localização é estimada pelo acumulado no fim do evento.',
+ table(['Categoria',...cols],area('cat'))+table(['Geocerca',...cols],area('area')));
+}
+function pfTimeline(xs){
+ const ids=pfList(xs,'id'),id=ids.includes(pf.filter.trip)?pf.filter.trip:ids[0];
+ if(!id)return note('Nenhuma viagem no recorte.');
+ const list=xs.filter(x=>x.id===id).sort((a,b)=>a.a-b.a),h=pfHours;
+ const colors=['#168659','#2473ae','#c74237','#899594'];
+ const bar=x=>{
+  const v=[Math.min(x.prod,x.move),Math.max(0,x.prod-x.move),x.lost,x.unknown];
+  return '<div style="display:flex;width:100%;min-width:100px;height:16px;border-radius:4px;overflow:hidden">'+v.map((n,i)=>'<span title="'+h(n)+'" style="background:'+colors[i]+';width:'+100*n/x.len+'%"></span>').join('')+'</div>';
+ };
+ const legend=['Movimento produtivo','Operação ou parada produtiva','Improdutivo','Sem informação'].map((s,i)=>'<span style="border-left:9px solid '+colors[i]+';padding-left:5px;margin-right:14px">'+s+'</span>').join('');
+ return '<div class="filters">'+pfSelect('trip','ID Klaze',ids,id,false)+'</div>'+panel('Viagem '+text(id)+' · '+text(list[0].k),'Cada barra mostra a composição do intervalo. O rateio não indica a ordem dos movimentos dentro do evento.',legend+
+ table(['Etapa','Início','Fim','Área','Composição','Movimento','Parada','Sem sinal','Produtivo','Improdutivo','Rateio'],list.map(x=>[x.stage,Produtividade.iso(x.a).replace('T',' '),Produtividade.iso(x.b).slice(11),text(x.area),bar(x),h(x.move),h(x.stop),h(x.gap),h(x.prod),h(x.lost),x.estimate?'Estimado':'—'])));
+}
+function pfReport(){
+ pfLoad();
+ const head=heading('Produtividade da frota','Tempo de Ciclo · Disponibilidade produtiva','')+pfStatus();
+ if(!pf.ready)return head;
+ if(!pf.events.length)return head+note('Importe o Relatório de Viagem Maxtrack para cruzar os eventos com a base de ciclo.')+'<a href="#tempo/importacao">Abrir importação</a>';
+ const range=[pf.filter.from,pf.filter.to].join('|');
+ if(!pf.cache||pf.mapping!==mapping||pf.range!==range){
+  pf.cache=Produtividade.compute(pf.events,wideTempo()?rawTempo():[],pf.cfg,r=>TempoCiclo.classify(r,mapping)[1],pf.filter);pf.mapping=mapping;pf.range=range;
+ }
+ const {parts,issues}=pf.cache,q=pf.filter,h=pfHours,pct=pfPct;
+ const dims={k:'Frota',p:'Placa',op:'Transportadora',modal:'Modal',dest:'Destino'};
+ const period=parts.filter(x=>(!q.from||x.day>=q.from)&&(!q.to||x.day<=q.to));
+ const all=period.filter(x=>Object.keys(dims).every(k=>!q[k]||q[k]===x[k])),xs=all.filter(x=>x.id);
+ const controls='<div class="filters">'+['from','to'].map((k,i)=>'<label>'+(i?'Até':'De')+'<input type="date" data-pf="'+k+'" value="'+text(q[k])+'"></label>').join('')+
+ Object.entries(dims).map(([k,l])=>pfSelect(k,l,[...new Set([...(q[k]?[q[k]]:[]),...pfList(parts,k)])],q[k])).join('')+'<button data-pf-reset>Limpar</button></div>';
+ const tabs='<nav class="integration-tabs">'+['Visão gerencial','Por caminhão','Linha do tempo','Composição do T4'].map((n,i)=>'<a href="#tempo/produtividade" data-pf-view="'+i+'" '+(pf.view===i?'aria-current="page"':'')+'>'+n+'</a>').join('')+'</nav>';
+ const top=head+tabs+controls+(!xs.length?note('Sem etapas de ciclo no recorte. Confira as datas e importe a base Klaze + Maxtrack. Os eventos sem vínculo aparecem em Por caminhão.'):'')+
+ (xs.length&&!xs.some(x=>x.gap<x.len)?note('Sem telemetria coincidente. T2 e T4 seguem a regra operacional.'):'');
+ if(baseAudit)baseSheet('Produtividade',['Dia','Frota','Placa','Transportadora','Modal','Destino','ID','Etapa','Início','Fim','Categoria','Cerca','Mov. s','Parada s','Sem sinal s','Produção s','Perda s','Indefinido s','Contrato s','Motor ligado s','Estimativa'],all.map(x=>[x.day,x.k,x.p,x.op,x.modal,x.dest,x.id,x.stage,Produtividade.iso(x.a),Produtividade.iso(x.b),x.cat,x.area,x.move,x.stop,x.gap,x.prod,x.lost,x.unknown,x.plan,x.motor,x.estimate?'Sim':'Não']));
+ if(pf.view===1)return top+pfTable(all,'p','Utilização em 24 horas',true)+pfTable(xs,'k','Frota')+pfTable(xs,'op','Transportadora')+pfTable(xs,'modal','Modal')+pfTable(xs,'id','Viagem');
+ if(pf.view===2)return top+pfTimeline(xs);
+ if(pf.view===3)return top+pfAreas(xs.filter(x=>x.stage==='T4'),'Pátio · T4');
+ const a=pfSum(xs),eff=s=>{const b=pfSum(xs.filter(x=>x.stage===s));return pct(b.prod,b.len)};
+ const quality={...issues};
+ for(const [k,name] of Object.entries({delta:'Falhas de hardware',duplicates:'Duplicatas exatas',bad:'Registros inválidos',mismatch:'Durações divergentes'}))quality[name]=[...pf.files.values()].reduce((s,x)=>s+x[k],0);
+ return top+kpis([['Disponibilidade contratual',pct(a.valid,a.plan),'Produção dos contratos válidos'],['Produtividade do ciclo',pct(a.prod,a.len),a.n.size+' viagens'],['Cobertura de telemetria',pct(a.len-a.gap,a.len),h(a.gap)+' sem sinal'],['Horas contratadas',h(a.plan)],['Horas produtivas',h(a.prod)],['Horas improdutivas',h(a.lost)],['Sem classificação',h(a.unknown)],['Eficiência T1',eff('T1')],['Eficiência T3',eff('T3')]])+
+ panel('Composição do ciclo','Parcela do tempo realizado em cada condição.',
+ '<div style="display:flex;height:24px;border-radius:6px;overflow:hidden">'+[a.prod,a.lost,a.unknown].map((v,i)=>'<span style="width:'+100*v/(a.len||1)+'%;background:'+['#168659','#c74237','#899594'][i]+'"></span>').join('')+'</div><p>🟢 Produtivo '+pct(a.prod,a.len)+'　🔴 Improdutivo '+pct(a.lost,a.len)+'　⚪ Sem classificação '+pct(a.unknown,a.len)+'</p>')+
+ '<details class="km-info"><summary>Premissas em homologação e qualidade das bases</summary><p>Tempo estimado de ciclo em minutos, distribuído proporcionalmente entre as etapas e os dias. A disponibilidade pode ultrapassar 100%. T2 e T4 contam mesmo sem sinal. Em T2.4, o excedente a '+pf.cfg.limit+' min é improdutivo. Em T1 e T3, movimento e parada em cliente, posto ou pátio são produtivos. Permanências acumuladas são estimadas a partir do fim do evento. As durações agregadas são rateadas. Em conflitos vale o primeiro intervalo ativo, priorizando telemetria válida. O modal segue o cadastro de gruas. Fora de viagem usa-se a primeira referência disponível da frota. O período inicial segue a telemetria.</p><a href="#tempo/geocercas">Revisar cercas e limite de amarração</a>'+
+ table(['Controle · arquivos e recorte','Quantidade'],Object.entries(quality))+'</details>'+
+ pfTable(xs,'day','Data')+pfTable(xs,'stage','Etapa')+pfTable(xs,'dest','Destino')+pfAreas(xs,'Permanência por área');
+}
+main.addEventListener('change',e=>{
+ const d=e.target.dataset;
+ if(d.pfFile!=null&&e.target.files.length)pfUpload(Array.from(e.target.files));
+ if(d.pf){pf.filter[d.pf]=e.target.value;render()}
+ if(d.pfCat!=null)e.target.closest('tr').cells[2].textContent=+e.target.value<3?'Produtiva':'Improdutiva';
+},opt);
+main.addEventListener('input',e=>{
+ if(e.target.id==='pf-search')for(const el of main.querySelectorAll('[data-pf-cat]'))el.closest('tr').hidden=!pf.names[el.dataset.pfCat].toLowerCase().includes(e.target.value.toLowerCase());
+},opt);
+main.addEventListener('click',e=>{
+ const d=e.target.dataset;
+ if(d.pfView!=null){e.preventDefault();pf.view=+d.pfView;render()}
+ if(d.pfSave!=null)pfSave();
+ if(d.pfRetry!=null){pf.status='';render()}
+ if(d.pfReset!=null){pf.filter={from:pf.days[0],to:pf.days.at(-1)};render()}
+},opt);
+
 function tempoReport(){
+ if(tempoRoute()==='produtividade')return pfReport();
+ if(tempoRoute()==='geocercas')return pfConfig();
  if(!wideTempo()||['parametros','documentacao','importacao'].includes(tempoRoute()))return tempoBody();
  const model=dateModels.find(([k])=>k===dateModel)[1];
  baseParams({'Modelo de Data':model});
@@ -2694,7 +2877,7 @@ function tempoBody(){
  if(route==='caminhao')return truckReport(tempoRows,operatorFor);
  if(route==='carga'||route==='descarga')return tempoOperationalDay(tempoRows,route);
  const header=heading(route==='importacao'?'Importação':route==='diario'?'Visão diária':'Tempo de Ciclo',route==='viagem'?'Tempos, operações e distância por viagem':route==='importacao'?'Dados Brutos Novo · Klaze e Maxtrack':'Indicadores de tempo logístico por dia','');
- if(route==='importacao')return importHub();
+ if(route==='importacao')return importHub()+(typeof Produtividade==='undefined'?'':pfImport());
  if(!tempoRows.length&&!(wide&&route==='viagem'))return header+(wide?tempoModels()+note('Sem etapas para os filtros selecionados.'):tempoImportPrompt());
  const search=route==='viagem'?(tempoFilters.tripSearch||'').trim().toLowerCase():'';
  const ids=idTokens(search);
@@ -3374,7 +3557,7 @@ function render(focusSearch=false,caret=null){
   if(summary&&!summary.id)summary.toggleAttribute('data-active-section',mode==='ciclo'&&!!menu.querySelector('a[href="#ciclo/'+state.cycleTab+'"]'));
  }
  for(const link of document.querySelectorAll('.cycle-links a')){
-  const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+(adherenceRoutes.includes(tempoRoute())?'aderencia':tempoRoute()==='documentacao'?'parametros':tempoRoute()));
+  const current=(mode==='ciclo'&&link.hash==='#ciclo/'+state.cycleTab)||(mode==='tempo'&&link.hash==='#tempo/'+(adherenceRoutes.includes(tempoRoute())?'aderencia':['documentacao','geocercas'].includes(tempoRoute())?'parametros':tempoRoute()));
   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   if(current)for(let menu=link.closest('details');menu;menu=menu.parentElement.closest('details'))menu.open=true;
  }

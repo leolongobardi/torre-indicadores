@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:offline": "node scripts/build.mjs --offline",
-    "test": "node --test scripts/testes.cjs",
+    "test": "node --test scripts/testes.cjs scripts/produtividade.cjs",
     "seed:sql": "node scripts/seed-sql.cjs"
   }
 }
