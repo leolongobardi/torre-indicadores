@@ -1,4 +1,5 @@
 import {authorize,allowed,denied,audit} from './auth.mjs';
+import {telemetria} from './telemetria.mjs';
 const maxBody=11_000_000;
 const idPattern=/^[a-f0-9]{64}$/;
 const calendar=/^\d{4}-\d{2}-\d{2}$/;
@@ -267,6 +268,11 @@ async function adherenceVault(request,db,id){
 const typedHeaders=headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' WHEN id IN (SELECT id FROM realizado_sources) THEN 'realizado' ELSE kind END AS kind,");
 async function api(request,env,path,user){
  const write=request.method!=='GET';
+ const telemetry=path.match(/^\/api\/data\/telemetria(?:\/(config|[a-f0-9]{64}))?$/);
+ if(telemetry){
+  if(!allowed(user,'tempo',write?(telemetry[1]==='config'?'edit':'import'):'view'))return denied();
+  return telemetria(request,env.DB,telemetry[1]);
+ }
  const scope=new Map([['tempo-config','tempo'],['meta-campo','cycle'],['meta-descarga','cycle'],['capacidade','fuel'],['caminhoes','trucks'],['aderencia','tempo']]).get(path.split('/')[3]);
  if(scope){
   const permission=path.includes('/aderencia/')?'import':scope==='trucks'?'import':'edit';
