@@ -219,7 +219,11 @@ const Fonte=(()=>{
       if(embeddedCsv)cells=readCsv(value,embeddedCsv)[0]??cells;
      }
     }
-    if(!found){if(kind==='realizado'){
+    if(!found){if(kind==='status-carga'){
+     const names=cells.map(key);
+     layout=['maquina','inicio','fim','operando'].map(k=>names.indexOf(k));
+     found=layout.every(i=>i>=0);
+    }else if(kind==='realizado'){
      const names=cells.map(key);
      const fields=[['dia'],['numero do recebimento'],['talhao'],['bloco'],['volume','peso','peso toneladas','peso t'],['destino'],['grua'],['meso','mesorregiao'],['prefixo'],['data hora peso saida'],['produto']];
      layout=fields.map(aliases=>names.findIndex(n=>aliases.includes(n)));
@@ -371,6 +375,15 @@ const Fonte=(()=>{
      else skipped++;
      continue;
     }
+    if(kind==='status-carga'){
+     const [machine,from,to,operating]=layout.map(i=>cells[i]);
+     const a=date(from,mac),b=date(to,mac),label=key(operating);
+     const state=['trabalhando','trabalhando s envios'].includes(label)?'Aberto':['fechada','reserva'].includes(label)?'Fechado':'';
+     if(!machine&&!from&&!to&&!operating)continue;
+     if(state&&val(machine)&&a&&b&&a<b)rows.push([day(a),val(machine),state,a,b]);
+     else skipped++;
+     continue;
+    }
     if(kind==='fence'){
      const [prefix,label,entry,exit]=layout.map(i=>cells[i]);
      const start=date(entry,mac),end=date(exit,mac);
@@ -397,6 +410,7 @@ const Fonte=(()=>{
   if(kind==='realizado')throw Error('Confira as colunas Dia, Talhão, Bloco e Volume (peso em toneladas) na planilha de Realizado.');
   if(kind==='patio')throw Error('Confira Local, Date ou Data, Pátio, Pesagem, Fila de Entrada, Fila Crítica e Fila de Saída.');
   if(kind==='loading')throw Error('Confira na aba BASE os cabeçalhos de fila, carga, amarração, grua e viagem.');
+  if(kind==='status-carga')throw Error('Status Carregamento requer Máquina, Início, Fim e Operando.');
   if(kind==='fence')throw Error('Cabeçalhos esperados: Prefixo, Descrição Cerca, Entrada na Cerca e Saída da Cerca.');
   if(kind==='trucks')throw Error('Cabeçalhos esperados: Id da Frota e Operador.');
   throw new Error(kind==='fuel'?'Não encontrei os cabeçalhos da base de postos (Entrada Cerca, Entrada IONICS, Saída IONICS e Tempo Cerca).':
@@ -409,6 +423,10 @@ const Fonte=(()=>{
   const id=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
   let start=null,end=null;
   for(const r of rows){if(r[0]&&(!start||r[0]<start))start=r[0];if(r[0]&&(!end||r[0]>end))end=r[0];}
+  if(kind==='status-carga')for(const r of rows){
+   const last=new Date(Date.parse(r[4]+'Z')-1).toISOString().slice(0,10);
+   if(last>end)end=last;
+  }
   return {id,kind,name,rows,skipped,start,end,imported:new Date().toISOString(),count:rows.length};
  }
  function consolidateFuel(sources){

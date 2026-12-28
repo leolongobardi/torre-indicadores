@@ -54,6 +54,7 @@ const opt={signal:controller.signal};
 const nav=()=>location.hash==='#realizado/diario'?'realizadoDia':location.hash.startsWith('#realizado')?'realizado':location.hash.startsWith('#tempo')?'tempo':location.hash==='#analises/patio'?'patio':location.hash.startsWith('#analises')?'analises':location.hash.startsWith('#cadastro')?'cadastro':location.hash.startsWith('#ciclo')?'ciclo':'postos';
 let baseAudit=null;
 const columnsOf={
+ 'status-carga':['Dia','Máquina','Situação','Início','Fim'],
  fuel:['Data','ID fonte','Posto código','Transportadora','Prefixo','Tipo 0 fila / 1 posto','Entrada cerca','Entrada IONICS','Saída IONICS','Saída cerca','Minutos'],
  cycle:['Data','ID viagem','Bloco','Mesorregião','Talhão','Grua','Prefixo','Modal','Distância km','Tempo logístico','Operação','Início','Fim','Minutos','Modal auxiliar','Destino'],
  fence:['Dia','Prefixo','Cerca','Entrada','Saída'],
@@ -876,11 +877,21 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
   const bins=Array(24).fill(0);for(const r of list)bins[hh(r)]++;return [name,bins,list.length];
  }).sort(([a,,na],[b,,nb])=>nb-na||a.localeCompare(b));
  const peakCount=Math.max(1,...counts.flatMap(r=>r[1]));
+ const agenda=loading?TempoCiclo.statusAgenda(Repositorio.sources,day):new Map();
+ const scheduleRows=[];
  const heat=table([loading?'Grua Carregada':'Grua',...slots.map(hour),'Total'],counts.map(([name,bins,total])=>[
-  `<button class="field-agenda-link" data-agenda="${text(name)}">${text(name)}</button>`,...bins.map(v=>{
+  `<button class="field-agenda-link" data-agenda="${text(name)}">${text(name)}</button>`,...bins.map((v,h)=>{
    const [bg,fg]=heatColor(v,peakCount);
-   return `<span style="display:block;background:${bg};color:${fg};padding:4px">${f(v,0)}</span>`;
+   const cell=loading?agenda.get(TempoCiclo.machineKey(name))?.[h]:null;
+   const state=cell?.state||'';
+   const stroke=state==='Aberto'?'#45b800':'#ed302c';
+   const border=state?'outline:2px solid '+stroke+';outline-offset:-2px;':'';
+   const desc=loading?name+' · '+hour(h)+' · '+(state||'Sem classificação')+' · Aberto '+f(cell?.open||0,1)+' min · Fechado '+f(cell?.closed||0,1)+' min':'';
+   if(loading&&baseAudit)scheduleRows.push([day,name,hour(h),v,state,cell?.open||0,cell?.closed||0]);
+   return `<span title="${text(desc)}" style="display:block;background:${bg};color:${fg};padding:4px;${border}">${f(v,0)}</span>`;
   }),'<strong>'+f(total,0)+'</strong>']),'field-arrivals');
+ if(loading&&baseAudit)baseSheet('Agenda de gruas',['Data','Grua','Hora','Chegadas','Status','Aberto min','Fechado min'],scheduleRows);
+ const statusKey=loading?'<div class="crane-status-key" style="display:flex;flex-wrap:wrap;font-size:13px;gap:16px;margin-bottom:12px"><span><i style="display:inline-block;width:23px;height:13px;vertical-align:middle;border:2px solid #45b800"></i> Aberto</span><span><i style="display:inline-block;width:23px;height:13px;vertical-align:middle;border:2px solid #ed302c"></i> Fechado</span><span>Sem borda · empate ou sem registro válido</span></div>':'';
  const dots=valid;
  const family=r=>r[5].match(/^[A-Z]+(?=[\s-]*\d)/i)?.[0].toUpperCase()??'Sem código';
  const codes=[...new Set(dots.map(family))].sort();
@@ -888,7 +899,7 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const ranking='<div class="tablewrap"><table><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${split(c.list).map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
  return '<div class="field-report'+(loading?' daily-load':'')+'"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,...(loading?[]:[['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)]]),['Tempo de campo (med)',loading&&valid.length?f(fieldMean(valid),2)+' min':min(fieldMean(valid))]])+
  panel('Tempo de campo por hora de chegada','Minutos médios por viagem. O rótulo no topo mostra o tempo total de campo.','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
- panel('Chegadas por hora e grua','',heat)+
+ panel('Chegadas por hora e grua',loading?'O fundo mostra as chegadas. A borda indica a situação predominante na hora, considerando apontamentos com pelo menos 15 min dentro dela.':'',statusKey+heat)+
  '<div class="field-pair">'+
  panel('Dispersão · hora × tempo de campo','',legend(codes.map(code=>[colors.get(code),text(code)]))+chart('Hora de chegada e minutos de campo',el=>plot(el,Math.max(1,...dots.map(r=>r[11]))*1.06,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{c.globalAlpha=.65;for(const r of dots){c.fillStyle=colors.get(family(r));c.beginPath();c.arc(X((hh(r)+Number(r[18].slice(14,16))/60)/24),Y(r[11]),2.5,0,7);c.fill();}})))+
  panel('Composição do tempo do dia','',bars(['Fila crít.','Fila carga','Carga','Amarração'],split(valid),navy,null,true))+'</div>'+
@@ -1332,6 +1343,12 @@ const tempoModels=()=>'<div class="filters">'+
  select('rule-critical','Fila crítica',tempoOptions.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']])+
  select('rule-type','Tipo',activeOptions().type,[['','Todos'],['Campo','Campo'],['Pátio','Pátio']])+
  select('rule-modal','Modal',activeOptions().modal,[['','Todos'],...[...new Set(['Longa',...[...mapping.values()].map(r=>r[1])])].map(v=>[v,v])])+'</div>';
+const defaultDestinations=[['MA20','Balança Aeroporto'],['MA23','Pátio de Castro'],['MA01','Monte Alegre'],['MA21','Balança Mandaçaia'],['MA55','Pátio de Pitanga'],['OR01','Puma'],['MA24','Balança Jaguariaíva'],['MA26','União da Vitória'],['MA34','Estrada E']];
+let yardNames=new Map(defaultDestinations);
+const yardName=code=>yardNames.get(String(code).trim().toUpperCase())||code;
+function destinationInputs(code='',label=''){
+ return '<tr><td><input data-yard-code aria-label="Código do destino" maxlength="40" style="width:8em" value="'+text(code)+'"></td><td><input data-yard-name aria-label="Nome do destino" maxlength="160" style="width:100%;min-width:13em" value="'+text(label)+'"></td></tr>';
+}
 let yardLimits=[15,240],yardConfigError=false,readingConfig=false;
 const remoteConfig=typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('tempo');
 async function readTempoConfig(){
@@ -1342,11 +1359,11 @@ async function readTempoConfig(){
   const r=await fetch('/api/data/tempo-config',{cache:'no-store',signal:controller.signal});
   if(!r.ok)throw Error();
   const {revision,grid}=await r.json();
-  if(!Number.isSafeInteger(revision)||!Array.isArray(grid)||![0,2,3].includes(grid.length))throw Error();
-  const limits=grid.length===3?grid[2]:[15,240];
+  if(!Number.isSafeInteger(revision)||!Array.isArray(grid)||![0,2,3,4].includes(grid.length))throw Error();
+  const limits=grid.length>=3?grid[2]:[15,240];
   if(!Array.isArray(limits)||limits.length!==2||!limits.every(v=>Number.isFinite(v)&&v>=0)||limits[0]>limits[1])throw Error();
   if(grid.length){rules=grid[0];mapping=new Map(grid[1].map(([c,...pair])=>[c,pair]));}
-  yardLimits=limits;configVersion=revision;configMessage='Revisão '+revision;
+  yardNames=new Map(grid[3]??defaultDestinations);yardLimits=limits;configVersion=revision;configMessage='Revisão '+revision;
  }catch{
   yardConfigError=true;configMessage='Não foi possível confirmar os parâmetros de T4. Tente novamente.';
  }finally{
@@ -1371,6 +1388,8 @@ function tempoConfig(){
  '</article><article class="source-box source-max"><div class="source-label"><strong>02 · Descarga T4</strong></div>'+
  panel('Outliers de descarga','Tempos fora da faixa são outliers. No relatório, escolha se devem entrar no cálculo. Os dois limites são inclusivos.',
  '<div class="filters">'+t4+'</div><p class="note">A meta de desempenho é de '+min(dropGoal)+'. Os limites de outliers não alteram a meta.</p>')+
+ panel('Nomes dos destinos','Usados no gráfico de tempo médio de descarga. Preencha código e nome ou limpe os dois campos para remover. Confirme em Salvar parâmetros.',
+ '<div class="tablewrap"><table><thead><tr><th>Código</th><th>Nome por extenso</th></tr></thead><tbody id="yard-names">'+[...yardNames].map(([code,label])=>destinationInputs(code,label)).join('')+'</tbody></table></div><div class="filters"><button type="button" data-add-yard>Adicionar destino</button></div>')+
  '</article><article class="source-box source-legacy"><div class="source-label"><strong>03 · Cadastro de gruas</strong></div>'+
  panel('Gruas · Tipo e modal','A Grua Carregada define o tipo e o modal. MA inicia como Pátio. As demais iniciam como Campo.',
  table(['Grua Carregada','Tipo','Modal'],cranes.map(c=>{
@@ -1392,10 +1411,12 @@ async function saveTempo(button){
   const modals=main.querySelectorAll('[data-modal]');
   const map=[...main.querySelectorAll('[data-crane]')].map((el,i)=>[el.dataset.crane,el.value,modals[i].value.trim()]);
   if(map.some(r=>!r[2]))throw Error('Preencha o modal de cada grua.');
-  const response=await fetch('/api/data/tempo-config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:configVersion,grid:[bounds,map,yard]})});
+  const names=[...main.querySelectorAll('#yard-names tr')].map(row=>[row.querySelector('[data-yard-code]').value.trim().toUpperCase(),row.querySelector('[data-yard-name]').value.trim()]).filter(([c,n])=>c||n);
+  if(names.some(([c,n])=>!c||!n)||new Map(names).size!==names.length)throw Error('Confira códigos repetidos e campos incompletos nos destinos.');
+  const response=await fetch('/api/data/tempo-config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:configVersion,grid:[bounds,map,yard,names]})});
   const result=await response.json();
   if(!response.ok)throw Error(result.error);
-  rules=bounds;yardLimits=yard;mapping=new Map(map.map(([c,...pair])=>[c,pair]));configVersion=result.revision;
+  yardNames=new Map(names);rules=bounds;yardLimits=yard;mapping=new Map(map.map(([c,...pair])=>[c,pair]));configVersion=result.revision;
   tempoOptions.modal=loadOptions.modal='';delete adherenceFilters.modal;
   status.textContent=configMessage='Parâmetros salvos.';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
@@ -1868,6 +1889,7 @@ function importHub(){
  return '<div class="report-private import-hub">'+heading('Importação de dados brutos','Tempo de Ciclo · Arquivos e cobertura por fonte','')+
  '<div class="source-grid">'+box('source-main','01 · Tempo de Ciclo PBI Klaze + Maxtrack','Viagens, tempos de T1 a T4 e destinos. Alimenta os painéis de ciclo, carregamento, descarga e integração.',bases,Gerencia.html('tempo'))+
  logBox('max-integracao','02 · Maxtrack','Log de integração MAXTRACK','Registros de envio e falhas de integração vinculados pelo ID Klaze.')+
+ box('source-legacy','05 · Status Carregamento','Máquina, Início, Fim e Operando. Define apenas as bordas em Chegadas por hora e grua.',Repositorio.sources.filter(s=>s.kind==='status-carga'),Gerencia.html('status-carga'))+
  (!wideTempo()||adherenceCatalog.some(s=>s.kind==='klaze-integracao')?'<details class="legacy-fold"><summary>Klaze · Formato anterior</summary>'+logBox('klaze-integracao','03 · Klaze','Viagens Klaze',wideTempo()?'A base de ciclo atual já fornece estas viagens. Arquivos antigos ficam disponíveis para consulta.':'Use apenas quando o arquivo de ciclo não incluir os IDs Klaze.')+'</details>':'')+'</div></div>';
 }
 function adherenceUnsent(rows){
@@ -2267,7 +2289,7 @@ function dailyYard(header){
  const ordered=ranks.slice().sort((a,b)=>b[2]-a[2]);
  const maxTime=Math.max(1,...ordered.map(r=>r[2]));
  const destinations=panel('Tempo médio de descarga por destino','T4 médio em minutos',ordered.length?'<div class="yard-bars">'+ordered.map(([name,n,avg])=>
-  '<div><div><strong>'+text(name)+'</strong><span>'+min(avg)+'</span></div><div class="yard-track"><i style="width:'+Math.max(0,avg/maxTime*100)+'%"></i></div></div>').join('')+'</div>':note('Sem duração válida.'));
+  '<div><div><strong title="'+text(name)+'">'+text(yardName(name))+'</strong><span>'+min(avg)+'</span></div><div class="yard-track"><i style="width:'+Math.max(0,avg/maxTime*100)+'%"></i></div></div>').join('')+'</div>':note('Sem duração válida.'));
  const labels=timed.map(r=>(r[39]?'Placa '+r[39]:r[6]||r[5]?'Prefixo '+(r[6]||r[5]):'ID '+r[1])+' · Início '+stamp(r[29])+' · Fim '+stamp(r[30])+' · T4 '+min(r[31])+(yardValid(r)?'':' · Outlier incluído'));
  const dots=points.length?panel('Dispersão · hora de início × tempo de descarga','Passe o cursor sobre um ponto para ver o veículo, o início e o fim do T4.',
   '<div class="yard-scatter">'+chart('Descarga em minutos por hora de início',el=>plot(el,Math.max(dropGoal,1,...points.map(p=>p[1]))*1.08,[0,4,8,12,16,20,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{
@@ -3372,7 +3394,7 @@ function baseSourceContext(mode){
  const route=mode==='tempo'?tempoRoute():mode==='ciclo'?state.cycleTab:mode==='postos'?state.fuelTab:mode;
  const kind=mode==='tempo'?'tempo':mode==='ciclo'?route==='cercas'?'fence':'cycle':mode==='postos'?'fuel':
   mode==='analises'?'loading':mode==='patio'?'patio':['realizado','realizadoDia'].includes(mode)?'realizado':null;
- const repo=Repositorio.sources.filter(s=>s.kind===kind||(
+ const repo=Repositorio.sources.filter(s=>s.kind===kind||(mode==='tempo'&&['importacao','carga'].includes(route)&&s.kind==='status-carga')||(
   mode==='ciclo'&&['descDia','descarga'].includes(route)&&s.kind==='fence'));
  const files=mode==='ciclo'&&scheduleViews[route]?[]:
   mode==='tempo'&&adherenceRoutes.includes(route)?[...adherenceCatalog.filter(s=>!s.archived),...repo]:
@@ -3586,6 +3608,11 @@ main.addEventListener('click',e=>{
  if(d.kmClear!=null){distanceFilters={};render();return;}
  if(d.adherenceClear!=null){for(const key of Object.keys(adherenceFilters))delete adherenceFilters[key];render();return;}
  if(d.adherenceAction){manageAdherence(d.adherenceAction,d.adherenceId);return;}
+ if(d.addYard!=null){
+  const body=main.querySelector('#yard-names');
+  body.insertAdjacentHTML('beforeend',destinationInputs());
+  body.lastElementChild.querySelector('input').focus();return;
+ }
  if(d.saveTempo!=null){saveTempo(target);return;}
  if(d.tempoReset!=null){Object.assign(tempoOptions,{type:'',modal:'',trim:'off',critical:'on'});for(const k of Object.keys(tempoFilters))delete tempoFilters[k];Object.assign(tempoFilters,{required:[],method:'trip'});state.page=1;render();return;}
  if(d.printReport){window.print();return;}

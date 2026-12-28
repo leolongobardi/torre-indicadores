@@ -9,7 +9,7 @@ const fail=(error,status)=>json({error},status);
 const headers='id, kind, name, date_start AS start, date_end AS end, imported_at AS imported, row_count AS count, skipped';
 
 function goodMeta(s,id){
- return s?.id===id&&['fuel','cycle','fence','loading','patio','tempo','realizado'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
+ return s?.id===id&&['fuel','cycle','status-carga','fence','loading','patio','tempo','realizado'].includes(s.kind)&&typeof s.name==='string'&&s.name.length>0&&s.name.length<260&&
  calendar.test(s.start)&&calendar.test(s.end)&&s.start<=s.end&&[s.count,s.skipped].every(n=>Number.isSafeInteger(n)&&n>=0)&&s.count>0&&s.count<=500000;
 }
 const chunk=(db,id,seq,encoded,stamp)=>db.prepare(
@@ -38,6 +38,8 @@ function validRow(r,kind) {
   Boolean(r[2]||r[3])&&Number.isFinite(r[4])&&r[4]>0;
  if(kind==='patio')return r.length===7&&textCell(r[1])&&!!r[1]&&r.slice(2).every(numberCell)&&r.slice(2).some(Number.isFinite);
  if(kind==='loading')return r.length===8&&textCell(r[1])&&!!r[1]&&(r[2]===null||timestamp(r[2]))&&r.slice(3,7).every(numberCell)&&textCell(r[7]);
+ if(kind==='status-carga')return r.length===5&&textCell(r[1])&&!!r[1]?.trim()&&['Aberto','Fechado'].includes(r[2])&&
+  [3,4].every(i=>timestamp(r[i])&&Number.isFinite(Date.parse(r[i]+'Z'))&&new Date(r[i]+'Z').toISOString().slice(0,19)===r[i])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
  if(kind==='fence')return r.length===5&&[1,2].every(i=>textCell(r[i])&&r[i]?.trim())&&timestamp(r[3])&&timestamp(r[4])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
  if (kind === 'fuel') return r.length === 11 && !!r[1] && [1,3,4].every(i=>textCell(r[i])) &&
   [0,1].includes(r[2]) && [0,1].includes(r[5]) && timestamp(r[6]) &&
@@ -73,7 +75,8 @@ async function validReport(content,source,id) {
   if(!validRow(row,source.kind))return false;
   count++;hasId ||= Boolean(row[1]);
   if(start===null || row[0]<start)start=row[0];
-  if(end===null || row[0]>end)end=row[0];
+  const last=source.kind==='status-carga'?new Date(Date.parse(row[4]+'Z')-1).toISOString().slice(0,10):row[0];
+  if(end===null||last>end)end=last;
   pos=rowPattern.lastIndex;
   if(pos===input.length-1)break;
   if(input[pos++]!==',' || pos===input.length-1)return false;
@@ -116,7 +119,7 @@ async function update(request,db,id,user){
   '(SELECT COALESCE(SUM(length(content)),0) FROM source_chunks) + ? <= 192000000').bind(stamp,revision,id,content.length);
  const writes=[gate];
   writes.push(db.prepare('INSERT INTO sources SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE '+commitCondition)
-   .bind(id,['loading','fence','patio','tempo','realizado'].includes(source.kind)?'cycle':source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
+   .bind(id,['status-carga','loading','fence','patio','tempo','realizado'].includes(source.kind)?'cycle':source.kind,source.name,source.start,source.end,new Date().toISOString(),source.count,source.skipped,stamp));
   if(source.kind==='realizado'){
    await ensureRealizado(db);
    writes.push(db.prepare('INSERT INTO realizado_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
@@ -132,6 +135,10 @@ async function update(request,db,id,user){
   if(source.kind==='loading'){
    await ensureLoading(db);
    writes.push(db.prepare('INSERT INTO loading_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
+  }
+  if(source.kind==='status-carga'){
+   await ensureStatus(db);
+   writes.push(db.prepare('INSERT INTO crane_status_sources SELECT ? WHERE '+commitCondition).bind(id,stamp));
   }
   if(source.kind==='fence'){
    await ensureFenceTypes(db);
@@ -198,7 +205,9 @@ async function truckRegistry(request,db,tempo=false){
  if(request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(!request.headers.get('Content-Type')?.startsWith('application/json') || Number(request.headers.get('Content-Length')||Infinity)>500000)return fail('Formato inválido.',400);
  const {revision,grid}=await request.json().catch(()=>({}));
- const valid=tempo?Array.isArray(grid)&&(grid.length===2||grid.length===3&&
+ const valid=tempo?Array.isArray(grid)&&(grid.length===2||[3,4].includes(grid.length)&&
+  (grid.length===3||Array.isArray(grid[3])&&grid[3].length<=1000&&grid[3].every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
+  new Set(grid[3].map(r=>r[0].trim().toUpperCase())).size===grid[3].length)&&
   Array.isArray(grid[2])&&grid[2].length===2&&grid[2].every(v=>Number.isFinite(v)&&v>=0)&&grid[2][0]<=grid[2][1])&&Array.isArray(grid[0])&&grid[0].length===4&&
   grid[0].every(r=>Array.isArray(r)&&r.length===2&&r.every(numberCell)&&(r[0]==null||r[1]==null||r[0]<=r[1]))&&
   Array.isArray(grid[1])&&grid[1].length<=5000&&grid[1].every(r=>Array.isArray(r)&&r.length===3&&['Campo','Pátio'].includes(r[1])&&r.every(v=>typeof v==='string'&&textCell(v)&&v.trim())):
@@ -229,6 +238,7 @@ const ensureRealizado=db=>db.prepare('CREATE TABLE IF NOT EXISTS realizado_sourc
 const ensureTempo=db=>db.prepare('CREATE TABLE IF NOT EXISTS tempo_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensurePatio=db=>db.prepare('CREATE TABLE IF NOT EXISTS patio_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureLoading=db=>db.prepare('CREATE TABLE IF NOT EXISTS loading_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
+const ensureStatus=db=>db.prepare('CREATE TABLE IF NOT EXISTS crane_status_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const ensureFenceTypes=db=>db.prepare('CREATE TABLE IF NOT EXISTS fence_sources (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
 const adherenceVaultLimit=1_000_000;
 async function adherenceVault(request,db,id){
@@ -265,7 +275,7 @@ async function adherenceVault(request,db,id){
  const result=await statement.run();
  return result.meta.changes?json({revision:version+1}):fail('A base mudou em outro aparelho ou o limite de novos códigos foi atingido.',409);
 }
-const typedHeaders=headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' WHEN id IN (SELECT id FROM realizado_sources) THEN 'realizado' ELSE kind END AS kind,");
+const typedHeaders=headers.replace('id, kind,',"id, CASE WHEN id IN (SELECT id FROM crane_status_sources) THEN 'status-carga' WHEN id IN (SELECT id FROM fence_sources) THEN 'fence' WHEN id IN (SELECT id FROM loading_sources) THEN 'loading' WHEN id IN (SELECT id FROM patio_sources) THEN 'patio' WHEN id IN (SELECT id FROM tempo_sources) THEN 'tempo' WHEN id IN (SELECT id FROM realizado_sources) THEN 'realizado' ELSE kind END AS kind,");
 async function api(request,env,path,user){
  const write=request.method!=='GET';
  const telemetry=path.match(/^\/api\/data\/telemetria(?:\/(config|[a-f0-9]{64}))?$/);
@@ -289,6 +299,7 @@ async function api(request,env,path,user){
  if(path==='/api/data/capacidade')return capacity(request,env.DB);
  if(request.method==='DELETE'&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(path==='/api/data'||request.method==='DELETE'||path.endsWith('/restaurar'))await env.DB.prepare('CREATE TABLE IF NOT EXISTS source_archive (id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE)').run();
+ await ensureStatus(env.DB);
  if(path==='/api/data'&&request.method==='GET'){
   await ensureFenceTypes(env.DB);await ensureLoading(env.DB);await ensurePatio(env.DB);await ensureTempo(env.DB);await ensureRealizado(env.DB);
   const [h,s]=await env.DB.batch([
