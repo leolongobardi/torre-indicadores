@@ -140,6 +140,7 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  assert.equal((await visibility('/restaurar','POST',2)).status,200);
  assert.equal((await (await send()).json()).sources.length,3);
  for(const [kind,row] of [
+  ['status-carga',['2026-12-01','G01','Aberto','2026-12-01T23:50:00','2026-12-02T00:50:00']],
   ['fuel',['2026-12-01','id',0,'T','P',1,'2026-12-01T01:30:00',null,null,null,9]],
   ['cycle',['2026-12-01','viagem','B','M',null,null,'P','Modal',10,1,'Carga',null,null,10,null]],
   ['tempo',['2026-12-01','klaze','max','2026-12-01T12:00:00',...Array(32).fill(null)]],
@@ -200,6 +201,11 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  grid[2]=[20,215];
  assert.equal((await write(1)).status,200);
  assert.deepEqual(await (await send('/tempo-config')).json(),{revision:2,grid});
+ grid.push([['MA23','Pátio de Castro'],['ZZ1','Teste']]);
+ assert.equal((await write(2)).status,200);
+ assert.deepEqual(await (await send('/tempo-config')).json(),{revision:3,grid});
+ grid[3].push(['ma23','Duplicado']);
+ assert.equal((await write(3)).status,400);
  sqlite.close();
 });
 
@@ -1110,4 +1116,46 @@ test('Distância por trecho mantém amostras independentes e detalha até o pref
  assert.deepEqual(Array.from(tree[2].slice(0,3)),['M1','B01','CM0']);
  assert.deepEqual(Array.from(sheets['Matriz por destino'][0].slice(7)),Array.from(tree[0].slice(9)));
  assert.doesNotMatch(c.document.main.innerHTML,/NaN|Infinity/);
+});
+
+test('Status Carregamento · Operando, limite por hora, empate e virada do dia',async()=>{
+ const z=new JSZip(),day='2026-12-27';
+ const rows=[['Regiões','Máquina','TP','Início','Fim','Status','Operando']];
+ const push=(a,b,status)=>rows.push(['X','te-01','TP',day+'T'+a+':00',day+'T'+b+':00','Outro',status]);
+ push('00:00','00:31','Trabalhando S/ Envios');
+ push('00:31','01:00','Fechada');
+ push('01:00','01:30','Trabalhando');
+ push('01:30','02:00','Reserva');
+ push('02:00','02:14','Trabalhando');
+ push('03:00','03:15','Reserva');
+ push('04:00','04:30','Desconhecido');
+ rows.push(['X','TE01','TP','27/12/2026 23:46','28/12/2026 00:16','Outro','Trabalhando']);
+ z.file('xl/worksheets/sheet1.xml',rows.map(r=>'<row>'+r.map((v,i)=>'<c r="'+String.fromCharCode(65+i)+'1" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>').join(''));
+ const file=new File([await z.generateAsync({type:'nodebuffer'})],'Teste.xlsx');
+ const src=await Fonte.spreadsheet('status-carga',file);
+ assert.equal(src.skipped,1);assert.equal(src.end,'2026-12-28');
+ const a=TempoCiclo.statusAgenda([src,src],day).get('TE01');
+ assert.deepEqual(a[0],{state:'Aberto',open:31,closed:29});
+ assert.deepEqual(a.slice(1,5).map(x=>x.state),['','','Fechado','']);
+ assert.equal(a[23].state,'');
+ assert.equal(TempoCiclo.statusAgenda([src],'2026-12-28').get('TE01')[0].open,16);
+ assert.equal(TempoCiclo.statusAgenda([{...src,archived:true}],day).size,0);
+});
+test('Status Carregamento · mesmo fundo, contagem e grua pela data do T2',()=>{
+ const r=Array(44).fill(null),d='2026-12-27';
+ Object.assign(r,{0:'2026-12-26',1:'x',2:'y',3:'2026-12-26T23:00:00',4:'G',36:'TE01',20:d+'T00:05:00',21:d+'T00:25:00',22:20,29:d+'T01:00:00',30:d+'T02:00:00',31:60,37:'MA23',42:'MA23'});
+ function view(route,rows){
+  const c=context([{kind:'tempo',rows:[r]},{kind:'status-carga',rows}]);c.location.hash='#tempo/'+route;
+  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+  return c.document.main.innerHTML;
+ }
+ const rows=[[d,'TE01','Aberto',d+'T00:00:00',d+'T00:30:00'],[d,'TE01','Fechado',d+'T01:00:00',d+'T01:30:00']];
+ const a=view('carga',rows),b=view('carga',[]);
+ const cells=html=>html.match(/class="field-arrivals".*?<\/table>/s)[0];
+ assert.match(cells(a),/solid #45b800[^>]*>1</);
+ assert.match(cells(a),/solid #ed302c[^>]*>0</);
+ const plain=s=>cells(s).replace(/title="[^"]+"/g,'').replace(/outline:2px solid #[a-f0-9]+;outline-offset:-2px;/g,'');
+ assert.equal(plain(a),plain(b));
+ assert.match(view('descarga',rows),/title="MA23">Pátio de Castro/);
+ assert.match(view('parametros',rows),/Adicionar destino/);
 });

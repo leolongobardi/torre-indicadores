@@ -318,6 +318,40 @@ const TempoCiclo=(()=>{
   });
   return {daily:summarize(([day])=>day),monthly:summarize(([day])=>day.slice(0,7)),byId};
  }
- return {loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+ const machineKey=name=>String(name??'').trim().toUpperCase().replace(/[\s-]/g,'');
+ // Recorta por hora local. União de intervalos evita contar a mesma parada
+ // duas vezes quando uma segunda planilha repete parte do período.
+ function statusAgenda(sources,day){
+  const start=Date.parse(day+'T00:00:00Z'),hour=3600000;
+  const map=new Map();
+  for(const file of sources){
+   if(file.kind!=='status-carga'||file.archived)continue;
+   for(const [,name,state,from,to] of file.rows){
+    if(from.slice(0,10)>day||to.slice(0,10)<day)continue;
+    const a=Math.max(0,Date.parse(from+'Z')-start),b=Math.min(24*hour,Date.parse(to+'Z')-start);
+    const id=machineKey(name);
+    if(!id||!['Aberto','Fechado'].includes(state))continue;
+    for(let h=Math.floor(a/hour);h*hour<b;h++){
+     const lo=Math.max(a,h*hour),hi=Math.min(b,(h+1)*hour);
+     if(hi-lo<900000)continue;
+     if(!map.has(id))map.set(id,Array.from({length:24},()=>[[],[]]));
+     map.get(id)[h][state==='Aberto'?0:1].push([lo,hi]);
+    }
+   }
+  }
+  function duration(list){
+   let end=0,total=0;
+   for(const [a,b] of list.sort((x,y)=>x[0]-y[0])){
+    total+=Math.max(0,b-Math.max(end,a));end=Math.max(end,b);
+   }
+   return total;
+  }
+  for(const [id,slots] of map)map.set(id,slots.map(pair=>{
+   const [a,b]=pair.map(duration);
+   return {state:a===b?'':a>b?'Aberto':'Fechado',open:a/60000,closed:b/60000};
+  }));
+  return map;
+ }
+ return {machineKey,statusAgenda,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

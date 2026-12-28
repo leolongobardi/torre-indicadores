@@ -194,7 +194,7 @@ const Portal=(()=>{
   const m=mod(location.hash);
   const hide=selector=>root.querySelectorAll(selector).forEach(el=>el.hidden=true);
   if(!can(m,'export'))hide('[data-export],[data-export-html],[data-export-base]');
-  if(!can(m,'edit'))hide('[data-save-tempo],[data-save-cap],[data-goal],[data-tab="parametros"],[data-tab="meta"]');
+  if(!can(m,'edit'))hide('[data-add-yard],[data-save-tempo],[data-save-cap],[data-goal],[data-tab="parametros"],[data-tab="meta"]');
   if(!can(m,'remove'))hide('[data-remove-source],[data-restore-source],[data-adherence-action="archive"],[data-adherence-action="restore"]');
   if(!can(m,'import'))hide('input[type=file],.upload,[data-adherence-file]');
   if(!can(m,'import')&&!can(m,'remove'))hide('[data-tab="importacao"],[data-tab="cercas"],.report-private:has([data-source-kind])');

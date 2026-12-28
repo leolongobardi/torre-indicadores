@@ -13,7 +13,7 @@ const conflict=()=>error('Cadastro alterado ou e-mail em uso. Atualize a página
 const cookie=(key,age)=>'__Host-torre='+key+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
 const modules=['fuel','tempo','cycle','schedule','trucks','loading','patio','realizado'];
 export function allowed(user,kind,action='view'){
- const list=user?.rights?.[kind==='fence'?'cycle':kind];
+ const list=user?.rights?.[kind==='fence'?'cycle':kind==='status-carga'?'tempo':kind];
  return !!user&&(user.role==='admin'||(Array.isArray(list)&&list.includes('view')&&list.includes(action)));
 }
 function profile(u){
