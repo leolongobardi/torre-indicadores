@@ -396,14 +396,14 @@ const TempoCiclo=(()=>{
  function distortions(rows){
   const out=[];
   for(const [i,label] of [[14,'Fila de carga'],[16,'Carregamento'],[17,'Amarração']]){
-   const eligible=rows.filter(r=>Number.isFinite(r[i])&&(i!==14||r[i]>0)&&r[5]&&r[5]!=='Sem grua');
+   const eligible=rows.filter(r=>Number.isFinite(r[i])&&r[i]>0&&r[5]&&r[5]!=='Sem grua');
    const reference=average(eligible.map(r=>r[i]));
    for(const [crane,items] of group(eligible,r=>r[5])){
     const actual=average(items.map(r=>r[i])),delta=actual-reference;
-    if(delta>1e-8)out.push({crane,label,reference,actual,delta,n:items.length,lost:delta*items.length/60});
+    if(delta>1e-8)out.push({crane,label,reference,actual,delta,n:items.length,percent:100*delta/reference});
    }
   }
-  return out.sort((a,b)=>b.lost-a.lost||b.delta-a.delta||a.crane.localeCompare(b.crane));
+  return out.sort((a,b)=>b.percent-a.percent||b.delta-a.delta||a.crane.localeCompare(b.crane));
  }
  return {statusPairs,statusKey,statusTotals,distortions,machineKey,statusAgenda,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
