@@ -57,11 +57,11 @@ test('Meia-noite, sobreposição e troca de prefixo preservam placa-dia',()=>{
  assert.equal(d[1].steps[1].lost,1800);
  assert.equal(P.summary(d).plates,1);
 });
-test('Eficiência pondera dias, disponibilidade pondera caminhões',()=>{
+test('Disponibilidade e eficiência usam a soma das placas por dia',()=>{
  const r=row(6,86400*2);r[39]='AAA';r[11+3*6]='2026-12-22T00:00:00';r[12+3*6]='2026-12-24T00:00:00';
  const other=row(0);other[39]='BBB';other[6]='B';other[1]='K2';other[12]='2026-12-22T23:55:00';
  const s=P.summary(P.daily(P.compute([], [r,other],{limit:30,rules:[]},()=> 'Longa').parts));
- assert.equal(s.availability,50);assert.equal(s.idle,12);assert.equal(Math.round(s.efficiency),67);
+ assert.equal(s.availability,s.efficiency);assert.equal(s.plateDays,3);assert.equal(s.distinct,2);assert.equal(s.idle,8);assert.equal(Math.round(s.efficiency),67);
 });
 test('Exportação une trechos contíguos da etapa sem misturar T0 ou dias',()=>{
  const d=P.daily(P.compute([event(0,300,300),event(300,1200,0)],[row(0)],{limit:30,rules:[]},()=> 'M').parts);
@@ -71,4 +71,17 @@ test('Exportação une trechos contíguos da etapa sem misturar T0 ou dias',()=>
  assert.equal(first[1].a,base);assert.equal(first[1].b,base+1800);
  assert.equal(first[1].prod,300);assert.equal(first[1].lost,1500);
  assert.equal(sum(first,'len'),86400);
+});
+test('Disponibilidade ponderada com 60 placas-dia e 641,80 horas produtivas',()=>{
+ const days=Array.from({length:60},(_,i)=>{
+  const prod=(i<59?10.7:10.5)*3600;
+  return {unit:'U'+i,p:'P'+i,ids:new Set(i?['V'+i]:[]),op:'A',steps:[],prod,lost:86400-prod};
+ });
+ const s=P.summary(days);
+ assert.equal(s.plateDays,60);assert.equal(s.plates,59);
+ assert.equal(s.len/3600,1440);
+ assert.equal(s.availability.toFixed(1),'44.6');
+ assert.equal(s.inactive.toFixed(1),'55.4');
+ assert.equal(s.availability,s.carriers[0].percent);
+ assert.equal(s.lost/3600,798.2);
 });

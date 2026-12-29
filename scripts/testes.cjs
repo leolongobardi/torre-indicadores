@@ -1256,8 +1256,15 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
  assert.match(page,/Visão Gerencial.*Dados Bruto/);
  assert.match(page,/Meta de 80%/);
  assert.equal(sheets['Intervalos por frota e dia'].length,6);
- assert.equal(sheets['Frota por dia'][0][16],24);
- assert.match(c.window.testView('produtividade',1)[0],/T0 improdutivo/);
+ assert.equal(sheets['Frota por dia'][0][17],24);
+ const raw=c.window.testView('produtividade',1)[0];
+ assert.match(raw,/T0 improdutivo/);
+ assert.equal((raw.match(/class="kpi"/g)||[]).length,6);
+ assert.match(raw,/4,2%/);assert.match(raw,/95,8%/);
+ assert.doesNotMatch(raw,/h improdutivas<\/small>/);
+ assert.equal(sheets['Frota por dia'][0][10],1);
+ assert.equal(sheets['Frota por dia'][0][12],23);
+ assert.match(page,/4,2% produtivo/);
  const [yard,audit]=c.window.testView('descarga');
  assert.match(yard,/over-goal/);assert.match(yard,/\(1 registro\)/);
  assert.doesNotMatch(yard,/Com quatro ou mais/);
