@@ -28,3 +28,38 @@ test('Evento atravessa duas etapas',()=>{
  assert.equal(sum(xs,'prod'),5400);assert.equal(sum(xs,'lost'),1800);
  assert.equal(sum(xs,'plan'),3600);
 });
+test('18 horas em viagem e 6 em T0 fecham um dia com parada produtiva e lacuna',()=>{
+ const a=P.stamp('2026-12-28T00:00:00'),r=row(0);r[39]='AAA';r[32]=1080;
+ for(const [j,i,f] of [[0,0,8],[3,8,9],[5,9,17],[6,17,18]]){
+  r[11+j*3]=P.iso(a+i*3600);r[12+j*3]=P.iso(a+f*3600);
+ }
+ const e=(i,j,m,z)=>event(a-base+i*3600,a-base+j*3600,m*3600,z);
+ const ev=[e(0,18,18,[]),e(18,20,0,[['PÁTIO MA',7200]]),e(20,21,1,[])];
+ const d=P.daily(P.compute(ev,[r],{limit:30,rules:[]},()=> 'Madeira').parts);
+ assert.equal(d.length,1);
+ assert.equal(d[0].len,86400);
+ assert.deepEqual(d[0].steps[4],{stage:'T0',prod:7200,lost:14400,plan:21600});
+ const s=P.summary(d);
+ assert.equal(s.prod,72000);assert.equal(s.idle,4);assert.equal(s.trips,1);
+ assert.equal(s.plates,1);assert.equal(Math.round(s.efficiency),83);
+ assert.equal(s.carriers[0].prod,72000);
+});
+test('Meia-noite, sobreposição e troca de prefixo preservam placa-dia',()=>{
+ const r=row(4),other=row(6);r[39]='ABC-1234';other[39]='abc1234';other[6]='OUTRO';other[1]='K2';
+ const d=P.daily(P.compute([], [r,other],{limit:30,rules:[]},()=> 'Longa').parts);
+ assert.equal(d.length,2);
+ for(const x of d){
+  assert.equal(x.prod+x.lost,86400);
+  assert.equal(x.parts[0].a,P.stamp(x.day+'T00:00:00'));
+  assert.equal(x.parts.at(-1).b,x.parts[0].a+86400);
+  assert.equal(x.steps[4].lost,86400-1800);
+ }
+ assert.equal(d[1].steps[1].lost,1800);
+ assert.equal(P.summary(d).plates,1);
+});
+test('Eficiência pondera dias, disponibilidade pondera caminhões',()=>{
+ const r=row(6,86400*2);r[39]='AAA';r[11+3*6]='2026-12-22T00:00:00';r[12+3*6]='2026-12-24T00:00:00';
+ const other=row(0);other[39]='BBB';other[6]='B';other[1]='K2';other[12]='2026-12-22T23:55:00';
+ const s=P.summary(P.daily(P.compute([], [r,other],{limit:30,rules:[]},()=> 'Longa').parts));
+ assert.equal(s.availability,50);assert.equal(s.idle,12);assert.equal(Math.round(s.efficiency),67);
+});
