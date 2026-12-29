@@ -189,6 +189,11 @@ const Fonte=(()=>{
   }
   return result;
  }
+ function statusMinutes(value){
+  if(Number.isFinite(value))return value<0?null:Math.round(value*86400)/60;
+  const m=String(value??'').trim().match(/^(\d+):([0-5]\d)(?::([0-5]\d))?$/);
+  return m?Number(m[1])*60+Number(m[2])+Number(m[3]||0)/60:null;
+ }
  async function spreadsheet(kind,file){
   if(file.size>30_000_000)throw new Error('O arquivo excede o limite de 30 MB.');
   if(kind==='max-integracao'&&/\.csv$/i.test(file.name))return integrationCsv(file);
@@ -221,8 +226,8 @@ const Fonte=(()=>{
     }
     if(!found){if(kind==='status-carga'){
      const names=cells.map(key);
-     layout=['maquina','inicio','fim','operando'].map(k=>names.indexOf(k));
-     found=layout.every(i=>i>=0);
+     layout=['maquina','inicio','fim','operando','status','duracao'].map(k=>names.indexOf(k));
+     found=layout.slice(0,4).every(i=>i>=0);
     }else if(kind==='realizado'){
      const names=cells.map(key);
      const fields=[['dia'],['numero do recebimento'],['talhao'],['bloco'],['volume','peso','peso toneladas','peso t'],['destino'],['grua'],['meso','mesorregiao'],['prefixo'],['data hora peso saida'],['produto']];
@@ -376,11 +381,16 @@ const Fonte=(()=>{
      continue;
     }
     if(kind==='status-carga'){
-     const [machine,from,to,operating]=layout.map(i=>cells[i]);
+     const [machine,from,to,operating,status,duration]=layout.map(i=>cells[i]);
      const a=date(from,mac),b=date(to,mac),label=key(operating);
      const state=['trabalhando','trabalhando s envios'].includes(label)?'Aberto':['fechada','reserva'].includes(label)?'Fechado':'';
      if(!machine&&!from&&!to&&!operating)continue;
-     if(state&&val(machine)&&a&&b&&a<b)rows.push([day(a),val(machine),state,a,b]);
+     const minutes=statusMinutes(duration);
+     if(val(machine)&&a&&b&&a<b&&(state||val(status)&&minutes!=null)){
+      const row=[day(a),val(machine),state,a,b];
+      if(layout[4]>=0&&layout[5]>=0)row.push(val(status),minutes);
+      rows.push(row);
+     }
      else skipped++;
      continue;
     }
@@ -559,6 +569,6 @@ const Fonte=(()=>{
  function consolidate(sources){
   return {fences:fenceIndex(sources.filter(s=>s.kind==='fence')),fuel:consolidateFuel(sources.filter(s=>s.kind==='fuel')),cycle:consolidateCycle(sources.filter(s=>s.kind==='cycle'))};
  }
- return {spreadsheet,make,consolidate,consolidateCycle,fenceIndex,fenceBreakdown};
+ return {statusMinutes,spreadsheet,make,consolidate,consolidateCycle,fenceIndex,fenceBreakdown};
 })();
 if(typeof module!=='undefined')module.exports=Fonte;

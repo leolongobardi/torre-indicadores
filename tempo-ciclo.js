@@ -352,6 +352,59 @@ const TempoCiclo=(()=>{
   }));
   return map;
  }
- return {machineKey,statusAgenda,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
+
+ const statusKey=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const statusPairs=Object.entries({
+  'Trabalhando':['Trabalhando','Operação Terceiro','Finalizando Madeira','Fila','Op. Campo-Pátio','Operando em Pátio','Controle de envio','Testando Grua','Fila no cliente'],
+  'Não operando':['Maquina Reserva','Fora de Operação','Desativada'],
+  'Baldeio':['Baldeio'],
+  'Restrição comunidade':['Restrição de Tráfego-Fim de Ano','Restrição Comunidade'],
+  'Manutenção':['Manutenção Corretiva','Manutenção Corretiva TP','Obstrução de trajeto','Manutenção preventiva','Lavagem','Aguardando Apoio'],
+  'Sem condição do trecho':['Aguardando Retorno L2/L3','Condição ruim do trecho','Sem Condição de Baldeio','Falta de madeira em L1','Sem material disponível'],
+  'Aguardando Prancha':['Aguardando Prancha'],
+  'Sem operação':['Sem operação no 1º Turno','Aguardando Avaliação do Campo DSR','Falta de operador - DSR'],
+  'Mudança':['Mudança de RF','Mudança de Bloco','Mudança de talhão'],
+  'Preservação':['Preservação de L1','Preservando Pátio'],
+  'Aguardando Produção Baldeio':['Aguardando Produção Baldeio']
+ }).flatMap(([dest,names])=>names.map(name=>[name,dest]));
+ function statusTotals(sources,from,to,pairs,accept=()=>true){
+  const labels=new Map(pairs.map(([k,v])=>[statusKey(k),v])),byMachine=new Map();
+  const begin=Date.parse(from+'T00:00:00Z'),end=Date.parse(to+'T00:00:00Z')+86400000;
+  const records=new Map();
+  let legacy=false,missing=0;
+  for(const file of sources){
+   if(file.kind!=='status-carga'||file.archived)continue;
+   for(const row of file.rows){
+    const [,name,,a,b,status,minutes]=row;
+    if(b.slice(0,10)<from||a.slice(0,10)>to||!accept(name))continue;
+    if(row.length<7){legacy=true;continue}
+    const k=machineKey(name);
+    records.set(JSON.stringify([k,a,b]),row);
+   }
+  }
+  for(const [,name,,a,b,status,minutes] of records.values()){
+   const x=Date.parse(a+'Z'),y=Date.parse(b+'Z'),span=Math.min(y,end)-Math.max(x,begin);
+   if(!(span>0))continue;
+   if(!Number.isFinite(minutes)){missing++;continue}
+   const category=labels.get(statusKey(status))||status||'Sem status',id=machineKey(name);
+   if(!byMachine.has(id))byMachine.set(id,{name,values:new Map()});
+   const out=byMachine.get(id).values;
+   out.set(category,(out.get(category)||0)+minutes*span/(y-x));
+  }
+  return {byMachine,legacy,missing};
+ }
+ function distortions(rows){
+  const out=[];
+  for(const [i,label] of [[14,'Fila de carga'],[16,'Carregamento'],[17,'Amarração']]){
+   const eligible=rows.filter(r=>Number.isFinite(r[i])&&(i!==14||r[i]>0)&&r[5]&&r[5]!=='Sem grua');
+   const reference=average(eligible.map(r=>r[i]));
+   for(const [crane,items] of group(eligible,r=>r[5])){
+    const actual=average(items.map(r=>r[i])),delta=actual-reference;
+    if(delta>1e-8)out.push({crane,label,reference,actual,delta,n:items.length,lost:delta*items.length/60});
+   }
+  }
+  return out.sort((a,b)=>b.lost-a.lost||b.delta-a.delta||a.crane.localeCompare(b.crane));
+ }
+ return {statusPairs,statusKey,statusTotals,distortions,machineKey,statusAgenda,loadingStart,byDate,matches,craneFor,parts,limits,classify,expand,modelParts,model2,truckDay,integrationId,integration,unsentYard,cycleCoverage,fieldOutlier,loadingMinutes,records,trips,summarize,group,columns,flag,steps};
 })();
 if(typeof module!=='undefined')module.exports=TempoCiclo;

@@ -471,3 +471,14 @@ details[open]>summary.km-row .km-label:before{transform:rotate(90deg)}
 .km-over{color:#a8411a}.km-under{color:#126b52}
 @media print{.km-matrix{overflow:visible;max-height:none}.km-row,.km-levels:is(.km-total-static,:has([value=total]:checked)) .km-row{font-size:7px;min-width:0;grid-template-columns:16% 42% 42%;break-inside:avoid}.km-levels:is(.km-total-static,:has([value=total]:checked)) .km-row{grid-template-columns:20% 80%}.km-set span,.km-row .km-label{padding:4px 1px}.km-header,.km-label{position:static}}
 .km-matrix details{font-size:inherit;margin:0;color:inherit}
+
+.op-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;align-items:start}
+.op-pair>.panel{min-width:0}
+.op-deltas{padding:5px 12px 5px 34px;border-left:4px solid #208161;background:#eff8f3;line-height:1.6;color:#194636}
+.op-deltas li{margin:7px 0}
+.status-hours td,.status-hours th{padding:6px 10px;text-align:right;font-variant-numeric:tabular-nums}
+.status-hours th{max-width:135px;white-space:normal}
+.status-hours :is(th,td):first-child{position:sticky;left:0;text-align:left;background:#edf6f0;color:#173d32}
+.status-hours tbody tr:last-child{background:#eaf4ef}
+@media(max-width:1050px){.op-pair{grid-template-columns:minmax(0,1fr)}}
+@media print{.op-pair{display:block}.op-pair .plot-scroll svg{min-width:0!important}.status-hours td,.status-hours th{font-size:7pt;padding:2px}}

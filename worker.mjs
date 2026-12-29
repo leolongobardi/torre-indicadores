@@ -38,7 +38,8 @@ function validRow(r,kind) {
   Boolean(r[2]||r[3])&&Number.isFinite(r[4])&&r[4]>0;
  if(kind==='patio')return r.length===7&&textCell(r[1])&&!!r[1]&&r.slice(2).every(numberCell)&&r.slice(2).some(Number.isFinite);
  if(kind==='loading')return r.length===8&&textCell(r[1])&&!!r[1]&&(r[2]===null||timestamp(r[2]))&&r.slice(3,7).every(numberCell)&&textCell(r[7]);
- if(kind==='status-carga')return r.length===5&&textCell(r[1])&&!!r[1]?.trim()&&['Aberto','Fechado'].includes(r[2])&&
+ if(kind==='status-carga')return (r.length===5||r.length===7&&textCell(r[5])&&(r[6]===null||Number.isFinite(r[6])&&r[6]>=0))&&
+  textCell(r[1])&&!!r[1]?.trim()&&(['Aberto','Fechado'].includes(r[2])||r[2]===''&&r[5]&&r[6]!=null)&&
   [3,4].every(i=>timestamp(r[i])&&Number.isFinite(Date.parse(r[i]+'Z'))&&new Date(r[i]+'Z').toISOString().slice(0,19)===r[i])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
  if(kind==='fence')return r.length===5&&[1,2].every(i=>textCell(r[i])&&r[i]?.trim())&&timestamp(r[3])&&timestamp(r[4])&&r[3]<r[4]&&r[0]===r[3].slice(0,10);
  if (kind === 'fuel') return r.length === 11 && !!r[1] && [1,3,4].every(i=>textCell(r[i])) &&
@@ -205,7 +206,9 @@ async function truckRegistry(request,db,tempo=false){
  if(request.headers.get('Origin')!==new URL(request.url).origin)return fail('Origem inválida.',403);
  if(!request.headers.get('Content-Type')?.startsWith('application/json') || Number(request.headers.get('Content-Length')||Infinity)>500000)return fail('Formato inválido.',400);
  const {revision,grid}=await request.json().catch(()=>({}));
- const valid=tempo?Array.isArray(grid)&&(grid.length===2||[3,4].includes(grid.length)&&
+ const valid=tempo?Array.isArray(grid)&&(grid.length===2||[3,4,5].includes(grid.length)&&
+  (grid.length<5||Array.isArray(grid[4])&&grid[4].length<=1000&&grid[4].every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
+   new Set(grid[4].map(r=>r[0].trim().toUpperCase())).size===grid[4].length)&&
   (grid.length===3||Array.isArray(grid[3])&&grid[3].length<=1000&&grid[3].every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
   new Set(grid[3].map(r=>r[0].trim().toUpperCase())).size===grid[3].length)&&
   Array.isArray(grid[2])&&grid[2].length===2&&grid[2].every(v=>Number.isFinite(v)&&v>=0)&&grid[2][0]<=grid[2][1])&&Array.isArray(grid[0])&&grid[0].length===4&&

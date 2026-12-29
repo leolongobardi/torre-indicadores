@@ -1159,3 +1159,33 @@ test('Status Carregamento · mesmo fundo, contagem e grua pela data do T2',()=>{
  assert.match(view('descarga',rows),/title="MA23">Pátio de Castro/);
  assert.match(view('parametros',rows),/Adicionar destino/);
 });
+
+test('Distorções usam média por registro e ignoram viagens sem fila',()=>{
+ const rows=[{5:'A',14:0,16:10,17:10},{5:'B',14:null,16:10,17:10},{5:'C',14:10,16:20,17:30},{5:'C',14:30,16:20,17:30}];
+ const result=TempoCiclo.distortions(rows);
+ assert.equal(result.length,2);
+ assert.equal(result[0].label,'Amarração');
+ assert.equal(result[0].reference,20);
+ assert.equal(result[0].lost,20/60);
+ assert.equal(result[1].lost,10/60);
+});
+test('Duração por status respeita meia-noite, reimportação e de/para',()=>{
+ const a='2026-12-28',b='2026-12-29';
+ const file={kind:'status-carga',rows:[[a,'G1','Aberto',a+'T23:45:00',b+'T00:45:00','Fila',40]]};
+ const minutes=(x,y,p,k)=>TempoCiclo.statusTotals([file,file],x,y,p).byMachine.get('G1').values.get(k);
+ assert.equal(minutes(a,a,TempoCiclo.statusPairs,'Trabalhando'),10);
+ assert.equal(minutes(b,b,TempoCiclo.statusPairs,'Trabalhando'),30);
+ assert.equal(minutes(a,b,[['Fila','Outra']],'Outra'),40);
+});
+test('Diário e acumulado usam a mesma média de campo em 28/12 (exemplo sintético)',()=>{
+ const data=(()=>{let rows=Array.from({length:50},(_,i)=>{let r=Array(44).fill(null),d=i<25?'2026-12-28':'2026-12-29';Object.assign(r,{0:d,1:'v'+i,2:'m'+i,3:d+'T00:00:00',4:'G'+i%3,5:'P'+i,6:'P'+i,8:'M',17:d+'T07:00:00',19:10,20:d+'T07:10:00',22:i<25?(i<12?25:24):15,23:d+'T07:35:00',25:10,29:d+'T10:00:00',30:d+'T11:00:00',31:i+35,37:'MA01',38:'RF01'});return r});return [{kind:'tempo',rows},{kind:'status-carga',rows:[['2026-12-29','G1','Aberto','2026-12-29T07:00:00','2026-12-29T07:30:00','Fila',30]]}]})();
+ data[0].rows.length=25;
+ function render(route){
+  const c=context(data);c.location.hash='#tempo/'+route;
+  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+  return c.document.main.innerHTML;
+ }
+ assert.match(render('carga'),/44,48/);
+ assert.match(render('carga/acumulado'),/44,48/);
+ assert.match(render('descarga/acumulado'),/Tempo de descarga mensal[\s\S]*Tempo de descarga diário/);
+});
