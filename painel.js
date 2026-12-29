@@ -2990,6 +2990,64 @@ function pfNotes(days){
  '<p><b>Planejamento estimado.</b> O PBI fornece a estimativa total da viagem em minutos. Rateamos esse total pela duração realizada de cada etapa e pelo dia. T0 planejado representa o saldo positivo de 24 h após o rateio, sem limitar planos acima de 24 h. Dias com estimativa faltante não recebem saldo planejado de T0. Gerar base de dados agrupa trechos consecutivos da mesma etapa, viagem, prefixo e regra, com início, fim, cercas e horas sem arredondamento.</p>'+
  '<p><b>Cobertura.</b> '+pfInt(days.length)+' veículo-dias, '+pfInt(without)+' sem viagem, '+pfInt(unknown)+' sem placa confirmada e '+pfInt(missing)+' com estimativa incompleta.</p><a href="#tempo/geocercas">Conferir cercas e limite de amarração</a></details>';
 }
+function pfTimeline(d){
+ const colors=['#1765ad','#83bef3','#00765e','#78d6ad','#67419b','#c6a0ef','#b65b08','#ffd58a','#40596b','#c2cbd4'];
+ const start=Produtividade.stamp(d.day+'T00:00:00');
+ const clock=t=>t===start+86400?'24:00:00':Produtividade.iso(t).slice(11);
+ const spans=[];
+ for(const x of d.parts){
+  const prev=spans.at(-1),kind=x.prod<1e-6?'lost':x.lost<1e-6?'prod':'mixed';
+  if(kind!=='mixed'&&prev&&prev.kind===kind&&prev.stage===x.stage&&prev.id===x.id&&prev.b===x.a&&prev.k===x.k){
+   prev.b=x.b;prev.prod+=x.prod;prev.lost+=x.lost;
+  }else spans.push({a:x.a,b:x.b,stage:x.stage,k:x.k,id:x.id,kind,prod:x.prod,lost:x.lost});
+ }
+ const legend=d.steps.map((step,i)=>['prod','lost'].map((key,j)=>{
+  if(j&&((i===1&&!step.lost)||i===3))return '';
+  return '<span><i class="'+(j?'av-hatch':'')+'" style="background-color:'+colors[2*i+j]+'"></i>'+step.stage+(j?' improdutivo':' produtivo')+' <b>'+pfExact(step[key])+'</b></span>';
+ }).join('')).join('');
+ const bars=spans.map(s=>{
+  const idx=d.steps.findIndex(v=>v.stage===s.stage.slice(0,2))*2;
+  const detail=s.stage+' · '+clock(s.a)+' – '+clock(s.b)+' · '+clock(start+s.b-s.a)+' de duração'+
+   (s.kind!=='lost'?' · Produtivo '+pfExact(s.prod):'')+(s.kind!=='prod'?' · Improdutivo '+pfExact(s.lost):'')+(s.id?' · Viagem '+s.id:'');
+  return '<button type="button" class="av-span" aria-label="'+text(detail)+'" style="left:'+100*(s.a-start)/86400+'%;width:'+100*(s.b-s.a)/86400+'%">'+
+   '<i style="height:'+100*s.prod/(s.b-s.a)+'%;background-color:'+colors[idx]+'"></i><i class="av-hatch" style="height:'+100*s.lost/(s.b-s.a)+'%;background-color:'+colors[idx+1]+'"></i></button>';
+ }).join('');
+ const ticks=Array.from({length:24},(_,i)=>'<span>'+String(i).padStart(2,'0')+'h</span>').join('');
+ return '<section class="av-time"><h2>Linha do tempo · '+text(d.k)+'</h2><p>'+text(d.p)+' · '+dateBr(d.day)+' · '+text(d.op)+'</p>'+
+  '<div class="av-time-total">'+pfExact(d.prod)+' produtivas &nbsp; · &nbsp; '+pfExact(d.lost)+' improdutivas &nbsp; · &nbsp; '+pfPct(100*d.prod/d.len)+' produtivo</div>'+
+  '<div class="av-time-scroll"><div class="av-time-day"><div class="av-ticks">'+ticks+'</div><div class="av-track">'+bars+'</div></div></div>'+
+  '<div class="av-readout"><button type="button" aria-label="Intervalo anterior" data-step="-1">‹</button><output aria-live="polite"></output><button type="button" aria-label="Próximo intervalo" data-step="1">›</button></div><div class="av-legend">'+legend+'</div>'+
+  '<p>Passe o mouse ou toque na barra para ver os horários. Use as setas do teclado para percorrer os intervalos. As listras indicam tempo improdutivo.</p>'+
+  (spans.some(s=>s.kind==='mixed')?'<p>Quando há duas cores na vertical, a altura indica a proporção de cada tempo. A telemetria informa o início e o fim do intervalo, sem o horário da mudança de condição.</p>':'')+'</section>';
+}
+function pfOpenTimeline(day){
+ openDetail('Linha do tempo · '+day.k,pfTimeline(day));
+ const box=main.querySelector('dialog .av-time'),bars=[...box.querySelectorAll('.av-span')];
+ const arrows=box.querySelectorAll('[data-step]');
+ const show=el=>{
+  box.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  el.setAttribute('aria-current','true');
+  arrows[0].disabled=el===bars[0];
+  arrows[1].disabled=el===bars.at(-1);
+  box.querySelector('output').textContent=el.getAttribute('aria-label');
+ };
+ for(const event of ['pointerover','focusin','click'])box.addEventListener(event,e=>{
+  const bar=e.target.closest('.av-span');
+  if(bar)show(bar);
+ });
+ const advance=delta=>{
+  const i=bars.indexOf(box.querySelector('[aria-current]'));
+  const bar=bars[i+delta];
+  if(bar){bar.focus({preventScroll:true});bar.scrollIntoView({block:'nearest',inline:'nearest'});show(bar)}
+ };
+ for(const arrow of arrows)arrow.onclick=()=>advance(+arrow.dataset.step);
+ box.addEventListener('keydown',e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();
+  advance(e.key==='ArrowRight'?1:-1);
+ });
+ if(bars.length)show(bars[0]);
+}
 function pfReport(){
  pfLoad();
  const head=heading('Disponibilidade da Frota','Tempo de Ciclo · Análise de 24 horas por veículo','')+pfStatus();
@@ -3012,11 +3070,12 @@ function pfReport(){
  const intro=top+(!wideTempo()?note('Sem a base de Tempo de Ciclo PBI Klaze + Maxtrack. Os eventos sem viagem estão em T0.'):'')+(!days.some(d=>d.parts.some(x=>x.gap<x.len))?note('Sem sinal de telemetria no recorte. T0 e trechos sem sinal de T1 e T3 entram como improdutivos.'):'');
  if(pf.view===1){
   const [visible,pager]=pageRows(days,100);
-  const body=visible.map(d=>[
-   '<strong>'+text(d.k)+'</strong><small class="av-extra">'+text(d.p)+'</small>',dateBr(d.day),
+  if(!exportingReport)pf.visible=visible;
+  const body=visible.map((d,i)=>[
+   '<button type="button" class="av-fleet" data-pf-time="'+i+'" aria-haspopup="dialog"><strong>'+text(d.k)+'</strong><small class="av-extra">'+text(d.p)+'</small></button>',dateBr(d.day),
    ...pfValues(d).map(v=>f(v,2)),f(d.prod/3600,2),pfPct(100*d.prod/d.len),f(d.lost/3600,2),f(d.steps[1].lost/3600,2)
   ]);
-  return intro+'<div class="av-totals">'+kpis(pfTotals(stats))+'</div>'+panel('Dados Bruto','Totais de todo o período filtrado. A coluna de horas improdutivas inclui o excedente de amarração, detalhado em T2 improdutivo.',
+  return intro+'<div class="av-totals">'+kpis(pfTotals(stats))+'</div>'+panel('Dados Bruto','Clique na frota para ver as 24 horas do dia selecionado. A coluna de horas improdutivas inclui o excedente de amarração, detalhado em T2 improdutivo.',
    table([...pfCols,'Produtivo (h)','% produtivo','Improdutivo (h)','T2 improdutivo (h)'],body,'av-raw')+pager)+pfNotes(days);
  }
  const cards=[['Viagens realizadas',pfInt(stats.trips)],['Placas distintas operando',pfInt(stats.plates)],['Horas realizadas',pfH(stats.len)],['Horas produtivas',pfExact(stats.prod)],
@@ -3034,6 +3093,8 @@ main.addEventListener('input',e=>{
 },opt);
 main.addEventListener('click',e=>{
  const d=e.target.dataset;
+ const link=e.target.closest('[data-pf-time]');
+ if(link){pfOpenTimeline(pf.visible[+link.dataset.pfTime]);return}
  if(d.pfView!=null){e.preventDefault();state.page=1;pf.view=+d.pfView;render()}
  if(d.pfSave!=null)pfSave();
  if(d.pfRetry!=null){pf.status='';render()}

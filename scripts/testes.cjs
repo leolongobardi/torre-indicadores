@@ -1243,7 +1243,7 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
   return r;
  });
  const c=context([{kind:'tempo',rows}]);c.Produtividade=require('../produtividade.js');
- const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.testView=(route,v=0)=>{
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.timeline=i=>pfTimeline(pf.visible[i]);window.testView=(route,v=0)=>{
   location.hash='#tempo/'+route;pf.ready=true;pf.events=[];pf.view=v;
   tempoDayFilters.descarga.scatter='MA01';
   baseAudit={sheets:[],params:[],figures:[]};
@@ -1259,6 +1259,14 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
  assert.equal(sheets['Frota por dia'][0][17],24);
  const raw=c.window.testView('produtividade',1)[0];
  assert.match(raw,/T0 improdutivo/);
+ assert.match(raw,/data-pf-time="1"/);
+ const timeline=c.window.timeline(1);
+ assert.match(timeline,/Linha do tempo · F1/);
+ assert.equal((timeline.match(/class="av-span"/g)||[]).length,3);
+ assert.equal((timeline.match(/<span>\d{2}h<\/span>/g)||[]).length,24);
+ assert.match(timeline,/T0 · 00:00:00 – 10:00:00/);
+ assert.match(timeline,/T4 · 10:00:00 – 11:00:00/);
+ assert.match(timeline,/T0 · 11:00:00 – 24:00:00/);
  assert.equal((raw.match(/class="kpi"/g)||[]).length,6);
  assert.match(raw,/4,2%/);assert.match(raw,/95,8%/);
  assert.doesNotMatch(raw,/h improdutivas<\/small>/);
