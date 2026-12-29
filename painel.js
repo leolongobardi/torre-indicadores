@@ -2997,20 +2997,26 @@ function pfTimeline(d){
  const spans=[];
  for(const x of d.parts){
   const prev=spans.at(-1),kind=x.prod<1e-6?'lost':x.lost<1e-6?'prod':'mixed';
-  if(kind!=='mixed'&&prev&&prev.kind===kind&&prev.stage===x.stage&&prev.id===x.id&&prev.b===x.a&&prev.k===x.k){
-   prev.b=x.b;prev.prod+=x.prod;prev.lost+=x.lost;
-  }else spans.push({a:x.a,b:x.b,stage:x.stage,k:x.k,id:x.id,kind,prod:x.prod,lost:x.lost});
+  if(kind==='mixed'){
+   // Apenas para exibição. A telemetria fornece as durações, sem a ordem dentro do registro.
+   const cut=x.a+x.prod;
+   spans.push({...x,b:cut,kind:'prod',estimated:'Fim estimado'},
+              {...x,a:cut,kind:'lost',estimated:'Início estimado'});
+  }else if(prev&&!prev.estimated&&prev.kind===kind&&prev.stage===x.stage&&prev.id===x.id&&prev.b===x.a&&prev.k===x.k){
+   prev.b=x.b;
+  }else spans.push({a:x.a,b:x.b,stage:x.stage,k:x.k,id:x.id,kind});
  }
  const legend=d.steps.map((step,i)=>['prod','lost'].map((key,j)=>{
   if(j&&((i===1&&!step.lost)||i===3))return '';
   return '<span><i class="'+(j?'av-hatch':'')+'" style="background-color:'+colors[2*i+j]+'"></i>'+step.stage+(j?' improdutivo':' produtivo')+' <b>'+pfExact(step[key])+'</b></span>';
  }).join('')).join('');
  const bars=spans.map(s=>{
-  const idx=d.steps.findIndex(v=>v.stage===s.stage.slice(0,2))*2;
-  const detail=s.stage+' · '+clock(s.a)+' – '+clock(s.b)+' · '+clock(start+s.b-s.a)+' de duração'+
-   (s.kind!=='lost'?' · Produtivo '+pfExact(s.prod):'')+(s.kind!=='prod'?' · Improdutivo '+pfExact(s.lost):'')+(s.id?' · Viagem '+s.id:'');
+  const lost=s.kind==='lost',idx=d.steps.findIndex(v=>v.stage===s.stage.slice(0,2))*2+Number(lost);
+  const a=Math.round(s.a),b=Math.round(s.b);
+  const detail=s.stage+' · '+clock(a)+' – '+clock(b)+(s.estimated?' · '+s.estimated:'')+
+   ' · '+(b===a?'< 1 s':clock(start+b-a))+' de duração'+(lost?' · Improdutivo ':' · Produtivo ')+pfExact(s.b-s.a)+(s.id?' · Viagem '+s.id:'');
   return '<button type="button" class="av-span" aria-label="'+text(detail)+'" style="left:'+100*(s.a-start)/86400+'%;width:'+100*(s.b-s.a)/86400+'%">'+
-   '<i style="height:'+100*s.prod/(s.b-s.a)+'%;background-color:'+colors[idx]+'"></i><i class="av-hatch" style="height:'+100*s.lost/(s.b-s.a)+'%;background-color:'+colors[idx+1]+'"></i></button>';
+   '<i class="'+(lost?'av-hatch':'')+'" style="height:100%;background-color:'+colors[idx]+'"></i></button>';
  }).join('');
  const ticks=Array.from({length:24},(_,i)=>'<span>'+String(i).padStart(2,'0')+'h</span>').join('');
  return '<section class="av-time"><h2>Linha do tempo · '+text(d.k)+'</h2><p>'+text(d.p)+' · '+dateBr(d.day)+' · '+text(d.op)+'</p>'+
@@ -3018,7 +3024,7 @@ function pfTimeline(d){
   '<div class="av-time-scroll"><div class="av-time-day"><div class="av-ticks">'+ticks+'</div><div class="av-time-track">'+bars+'</div></div></div>'+
   '<div class="av-readout"><button type="button" aria-label="Intervalo anterior" data-step="-1">‹</button><output aria-live="polite"></output><button type="button" aria-label="Próximo intervalo" data-step="1">›</button></div><div class="av-time-legend">'+legend+'</div>'+
   '<p>Passe o mouse ou toque na barra para ver os horários. Use as setas do teclado para percorrer os intervalos. As listras indicam tempo improdutivo.</p>'+
-  (spans.some(s=>s.kind==='mixed')?'<p>Quando há duas cores na vertical, a altura indica a proporção de cada tempo. A telemetria informa o início e o fim do intervalo, sem o horário da mudança de condição.</p>':'')+'</section>';
+  (spans.some(s=>s.estimated)?'<p>Nos registros sem horário de mudança, a barra mostra primeiro o tempo produtivo e depois o improdutivo. A divisão é estimada pelas durações do registro.</p>':'')+'</section>';
 }
 function pfOpenTimeline(day){
  openDetail('Linha do tempo · '+day.k,pfTimeline(day));
