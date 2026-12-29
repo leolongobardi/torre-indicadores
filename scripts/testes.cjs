@@ -1160,14 +1160,13 @@ test('Status Carregamento · mesmo fundo, contagem e grua pela data do T2',()=>{
  assert.match(view('parametros',rows),/Adicionar destino/);
 });
 
-test('Distorções usam média por registro e ignoram viagens sem fila',()=>{
- const rows=[{5:'A',14:0,16:10,17:10},{5:'B',14:null,16:10,17:10},{5:'C',14:10,16:20,17:30},{5:'C',14:30,16:20,17:30}];
- const result=TempoCiclo.distortions(rows);
+test('Distorções dão o mesmo peso a cada grua por coluna',()=>{
+ const result=TempoCiclo.distortions([{name:'A',parts:[0,0,10,10],n:100},{name:'C',parts:[0,10,20,30],n:1}]);
  assert.equal(result.length,2);
  assert.equal(result[0].label,'Amarração');
  assert.equal(result[0].reference,20);
  assert.equal(result[0].percent,50);
- assert.equal(result[1].percent,1000/30);
+ assert.equal(result[1].percent,100/3);
 });
 test('Duração por status respeita meia-noite, reimportação e de/para',()=>{
  const a='2026-12-28',b='2026-12-29';
@@ -1190,15 +1189,16 @@ test('Diário e acumulado usam a mesma média de campo em 28/12 (exemplo sintét
  assert.match(render('descarga/acumulado'),/Tempo de descarga mensal[\s\S]*Tempo de descarga diário/);
 });
 test('Distorções por percentual excluem nulos e zeros em todas as etapas',()=>{
- const rows=Array.from({length:99},()=>({5:'A',17:7.99,16:25,14:15}));
- rows.push({5:'CF0009',17:18.6,16:30,14:20},{5:'CF0009',17:0,16:null,14:0},{5:'A',17:null,16:0,14:null});
+ const rows=Array.from({length:25},(_,i)=>({name:'G'+i,parts:[0,15,25,i===0?6.7:6.5]}));
+ rows.push({name:'G25',parts:[0,20,30,37]},{name:'CF0009',parts:[0,0,null,18.6]},{name:'B',parts:[0,null,0,0]});
  const result=TempoCiclo.distortions(rows);
  assert.equal(result[0].label,'Amarração');
- assert.equal(result[0].n,1);
- assert.equal(result[0].actual,18.6);
- assert.equal(Math.round(result[0].percent),130);
- assert.equal(result[1].label,'Fila de carga');
- assert.equal(result[2].label,'Carregamento');
+ assert.equal(result[1].n,27);
+ assert.equal(result[1].reference.toFixed(2),'8.09');
+ assert.equal(result[1].actual,18.6);
+ assert.equal(Math.round(result[1].percent),130);
+ assert.equal(result[2].label,'Fila de carga');
+ assert.equal(result[3].label,'Carregamento');
 });
 test('Detalhe e participação por grua e Modal nas duas visões de descarga',()=>{
  const d='2026-12-28',rows=['G1','G2','G3'].map((name,i)=>{

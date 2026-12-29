@@ -879,11 +879,13 @@ function statusReport(from,to,dimension){
   return i===headers.length-1?'<strong>'+value+'</strong>':value;
  })),'status-hours'));
 }
-function highlightsT2(rows){
- const top=TempoCiclo.distortions(rows).slice(0,3);
- if(top.length)baseSheet('Distorções T2',['Grua','Etapa','Média geral min','Média grua min','Acima da média (%)','Registros'],top.map(x=>[x.crane,x.label,x.reference,x.actual,x.percent,x.n]));
- return panel('Destaques por grua · maiores distorções','Comparação com a média geral de cada etapa. Só entram tempos positivos de fila de carga, carregamento e amarração.',
- top.length?'<ol class="op-deltas">'+top.map(x=>'<li><strong>'+text(x.crane)+' · '+x.label+' · +'+f(x.percent,1)+'%</strong> — '+f(x.actual,2)+' min na grua e '+f(x.reference,2)+' min na média geral · '+f(x.n,0)+(x.n===1?' registro':' registros')+'</li>').join('')+'</ol>':note('Sem diferenças positivas entre as gruas no recorte.'));
+function highlightsT2(cranes){
+ // A referência usa exatamente os valores de uma casa decimal do quadro.
+ const displayed=cranes.map(c=>({name:c.name,parts:c.parts.map(v=>v==null?null:Number(f(v).replaceAll('.','').replace(',','.')))}));
+ const top=TempoCiclo.distortions(displayed).slice(0,3);
+ if(top.length)baseSheet('Distorções T2',['Grua','Etapa','Média geral min','Média grua min','Acima da média (%)','Gruas na média'],top.map(x=>[x.crane,x.label,x.reference,x.actual,x.percent,x.n]));
+ return panel('Destaques por grua · maiores distorções','Cada grua com tempo positivo no quadro tem o mesmo peso na média da etapa. O ranking compara fila de carga, carregamento e amarração.',
+ top.length?'<ol class="op-deltas">'+top.map(x=>'<li><strong>'+text(x.crane)+' · '+x.label+' · +'+f(x.percent,1)+'%</strong> — '+f(x.actual,2)+' min na grua e '+f(x.reference,2)+' min na média geral · '+f(x.n,0)+' gruas na média'+'</li>').join('')+'</ol>':note('Sem diferenças positivas entre as gruas no recorte.'));
 }
 
 function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.bloco,state.grua,'Outliers: '+state.outliers],audit=[],model2=false,loading=false,previous=null,carry=[]){
@@ -946,7 +948,8 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const family=r=>r[5].match(/^[A-Z]+(?=[\s-]*\d)/i)?.[0].toUpperCase()??'Sem código';
  const codes=[...new Set(dots.map(family))].sort();
  const colors=new Map(codes.map((code,i)=>[code,`hsl(${Math.round(i*137.508)%360} 65% 36%)` ]));
- const ranking='<div class="tablewrap"><table><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${split(c.list).map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
+ for(const c of cranes)c.parts=split(c.list);
+ const ranking='<div class="tablewrap"><table><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${c.parts.map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
  return '<div class="field-report'+(loading?' daily-load':'')+'"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,...(loading?[]:[['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)]]),['Tempo de campo (med)',loading&&valid.length?f(fieldMean(valid),2)+' min':min(fieldMean(valid))]])+
  panel('Tempo de campo por hora de chegada','Minutos médios por viagem. O rótulo no topo mostra o tempo total de campo.','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
  panel('Chegadas por hora e grua',loading?'Clique na grua para ver as horas por status e a agenda. %H Trab. = horas em Trabalhando ÷ horas registradas. O fundo mostra as chegadas. A borda indica a situação predominante na hora, considerando apontamentos com pelo menos 15 min dentro dela.':'',statusKey+heat)+
@@ -954,7 +957,7 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  panel('Dispersão · hora × tempo de campo','',legend(codes.map(code=>[colors.get(code),text(code)]))+chart('Hora de chegada e minutos de campo',el=>plot(el,Math.max(1,...dots.map(r=>r[11]))*1.06,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{c.globalAlpha=.65;for(const r of dots){c.fillStyle=colors.get(family(r));c.beginPath();c.arc(X((hh(r)+Number(r[18].slice(14,16))/60)/24),Y(r[11]),2.5,0,7);c.fill();}})))+
  panel('Composição do tempo do dia','',bars(['Fila crít.','Fila carga','Carga','Amarração'],split(valid),navy,null,true))+'</div>'+
  '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true,loading)+fieldOffenders('Top 5 ofensores por mesorregião',mesos,false,loading)+'</div>'+
- (loading?stageInsights(valid)+highlightsT2(valid):'')+panel('Gruas por tempo de campo','',ranking)+(loading?truckHeat([...valid,...carry],day)+loadingNote(model2):'')+'</div>';
+ (loading?stageInsights(valid)+highlightsT2(cranes):'')+panel('Gruas por tempo de campo','',ranking)+(loading?truckHeat([...valid,...carry],day)+loadingNote(model2):'')+'</div>';
 }
 function fieldOffenders(title,ranking,showBlocks=false,excess=false){
  const top=ranking.filter(r=>r.loss>0).slice(0,5);
