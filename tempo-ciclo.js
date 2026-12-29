@@ -393,14 +393,14 @@ const TempoCiclo=(()=>{
   }
   return {byMachine,legacy,missing};
  }
- function distortions(rows){
+ function distortions(cranes){
   const out=[];
-  for(const [i,label] of [[14,'Fila de carga'],[16,'Carregamento'],[17,'Amarração']]){
-   const eligible=rows.filter(r=>Number.isFinite(r[i])&&r[i]>0&&r[5]&&r[5]!=='Sem grua');
-   const reference=average(eligible.map(r=>r[i]));
-   for(const [crane,items] of group(eligible,r=>r[5])){
-    const actual=average(items.map(r=>r[i])),delta=actual-reference;
-    if(delta>1e-8)out.push({crane,label,reference,actual,delta,n:items.length,percent:100*delta/reference});
+  for(const [i,label] of [[1,'Fila de carga'],[2,'Carregamento'],[3,'Amarração']]){
+   const eligible=cranes.filter(c=>c.name&&c.name!=='Sem grua'&&Number.isFinite(c.parts[i])&&c.parts[i]>0);
+   const reference=average(eligible.map(c=>c.parts[i]));
+   for(const c of eligible){
+    const actual=c.parts[i],delta=actual-reference;
+    if(delta>1e-8)out.push({crane:c.name,label,reference,actual,delta,n:eligible.length,percent:100*delta/reference});
    }
   }
   return out.sort((a,b)=>b.percent-a.percent||b.delta-a.delta||a.crane.localeCompare(b.crane));
