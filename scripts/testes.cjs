@@ -1166,8 +1166,8 @@ test('Distorções usam média por registro e ignoram viagens sem fila',()=>{
  assert.equal(result.length,2);
  assert.equal(result[0].label,'Amarração');
  assert.equal(result[0].reference,20);
- assert.equal(result[0].lost,20/60);
- assert.equal(result[1].lost,10/60);
+ assert.equal(result[0].percent,50);
+ assert.equal(result[1].percent,1000/30);
 });
 test('Duração por status respeita meia-noite, reimportação e de/para',()=>{
  const a='2026-12-28',b='2026-12-29';
@@ -1188,4 +1188,51 @@ test('Diário e acumulado usam a mesma média de campo em 28/12 (exemplo sintét
  assert.match(render('carga'),/44,48/);
  assert.match(render('carga/acumulado'),/44,48/);
  assert.match(render('descarga/acumulado'),/Tempo de descarga mensal[\s\S]*Tempo de descarga diário/);
+});
+test('Distorções por percentual excluem nulos e zeros em todas as etapas',()=>{
+ const rows=Array.from({length:99},()=>({5:'A',17:7.99,16:25,14:15}));
+ rows.push({5:'CF0009',17:18.6,16:30,14:20},{5:'CF0009',17:0,16:null,14:0},{5:'A',17:null,16:0,14:null});
+ const result=TempoCiclo.distortions(rows);
+ assert.equal(result[0].label,'Amarração');
+ assert.equal(result[0].n,1);
+ assert.equal(result[0].actual,18.6);
+ assert.equal(Math.round(result[0].percent),130);
+ assert.equal(result[1].label,'Fila de carga');
+ assert.equal(result[2].label,'Carregamento');
+});
+test('Detalhe e participação por grua e Modal nas duas visões de descarga',()=>{
+ const d='2026-12-28',rows=['G1','G2','G3'].map((name,i)=>{
+  const r=Array(44).fill(null);
+  Object.assign(r,{0:d,1:'v'+i,2:'m'+i,3:d+'T00:00:00',4:name,5:'P'+i,6:'P'+i,20:d+'T07:10:00',22:25,29:d+'T10:00:00',30:d+'T11:00:00',31:35+i,37:'MA01'});
+  return r;
+ });
+ const c=context([{kind:'tempo',rows},{kind:'status-carga',rows:[
+  [d,'G1','Aberto',d+'T00:00:00',d+'T00:30:00','Fila',30],
+  [d,'G1','Fechado',d+'T00:30:00',d+'T02:00:00','Lavagem',90],
+  [d,'G2','Fechado',d+'T00:30:00',d+'T02:00:00','Lavagem',90]
+ ]}]);
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.view=route=>{
+  location.hash='#tempo/'+route;
+  mapping.set('G2',['Campo','Madeira']);
+  tempoDayFilters.descarga.modal=accFilters.descarga.modal='Madeira';
+  baseAudit={sheets:[],params:[],figures:[]};
+  return [tempoReport(),baseAudit.sheets,statusReport('2026-12-28','2026-12-28','G1')];
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const [html,,detail]=c.window.view('carga');
+ assert.doesNotMatch(html,/Horas por grua e status/);
+ assert.match(html,/>%H Trab\./);
+ assert.match(html,/data-agenda="G1"[^]*?<td>25,0%<\/td>/);
+ assert.match(html,/data-agenda="G2"[^]*?<td>0,0%<\/td>/);
+ assert.match(html,/data-agenda="G3"[^]*?<td>—<\/td>/);
+ assert.match(detail,/G1.*0:30.*1:30.*2:00/);
+ assert.doesNotMatch(detail,/G2/);
+ assert.match(c.window.view('carga/acumulado')[0],/data-hours="G1"/);
+ for(const route of ['descarga','descarga/acumulado']){
+  const [html,sheets]=c.window.view(route);
+  assert.match(html,/Modal<select[^]*?value="Madeira" selected/);
+  const trips=sheets.find(s=>s.title===(route==='descarga'?'Descarga T4':'Viagens do acumulado')).rows;
+  assert.equal(trips.length,1);
+  assert.ok(trips[0].includes('v1'));
+ }
 });
