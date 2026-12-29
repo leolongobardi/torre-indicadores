@@ -171,23 +171,25 @@ const Produtividade=(()=>{
   return [...days.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.k.localeCompare(b.k));
  }
  function summary(days){
-  const trucks=new Map(),plates=new Set(),trips=new Set(),carriers=new Map();
+  const trucks=new Set(),plates=new Set(),trips=new Set(),carriers=new Map();
   const steps=stepNames.map(stage=>({stage,plan:0,prod:0,lost:0}));
   let prod=0,lost=0;
   for(const d of days){
    if(d.p!=='—'&&d.ids.size)plates.add(d.p);
    for(const id of d.ids)trips.add(id);
-   if(!trucks.has(d.unit))trucks.set(d.unit,{prod:0,lost:0,n:0});
+   trucks.add(d.unit);
    if(!carriers.has(d.op))carriers.set(d.op,{name:d.op,prod:0,n:0});
-   const t=trucks.get(d.unit),c=carriers.get(d.op);
-   t.prod+=d.prod;t.lost+=d.lost;t.n++;c.prod+=d.prod;c.n++;
+   const c=carriers.get(d.op);
+   c.prod+=d.prod;c.n++;
    prod+=d.prod;lost+=d.lost;
    d.steps.forEach((s,i)=>{for(const k of ['plan','prod','lost'])steps[i][k]+=s[k]});
   }
-  const mean=k=>trucks.size?[...trucks.values()].reduce((n,t)=>n+t[k]/t.n,0)/trucks.size:0;
-  return {steps,carriers:[...carriers.values()].sort((a,b)=>b.prod/b.n-a.prod/a.n),trips:trips.size,plates:plates.size,
-   prod,lost,len:days.length*day,availability:100*mean('prod')/day,idle:mean('lost')/3600,
-   efficiency:days.length?100*prod/(days.length*day):0};
+  const len=days.length*day;
+  const availability=len?100*prod/len:0;
+  for(const c of carriers.values())c.percent=100*c.prod/(c.n*day);
+  return {steps,carriers:[...carriers.values()].sort((a,b)=>b.percent-a.percent),trips:trips.size,plates:plates.size,
+   prod,lost,len,plateDays:days.length,distinct:trucks.size,availability,inactive:len?100*lost/len:0,
+   idle:len?lost/3600/days.length:0,efficiency:availability};
  }
  function intervals(d){
   const groups=[];

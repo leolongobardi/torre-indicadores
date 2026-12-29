@@ -2925,7 +2925,13 @@ function pfSelect(k,label,options,v,all=true){
 }
 const pfInt=n=>Number.isFinite(n)?n0.format(Math.round(n)):'—';
 const pfH=n=>pfInt(n/3600)+' h';
-const pfPct=n=>pfInt(n)+'%';
+const pfPct=n=>f(n,1)+'%';
+const pfExact=n=>f(n/3600,2)+' h';
+function pfTotals(s){
+ return [['Horas produtivas',pfExact(s.prod)],['Horas improdutivas',pfExact(s.lost)],
+  ['Percentual produtivo',pfPct(s.availability)],['Percentual improdutivo',pfPct(s.inactive)],
+  ['Horas consideradas',pfH(s.len)],['Placas consideradas',pfInt(s.plateDays),s.distinct===s.plateDays?'Uma por dia':pfInt(s.distinct)+' veículos distintos · uma contagem por dia']];
+}
 const pfCols=['Frota','Dia da análise','T1 produtivo (h)','T1 improdutivo (h)','T2 produtivo (h)','T3 produtivo (h)','T3 improdutivo (h)','T4 produtivo (h)','T0 produtivo (h)','T0 improdutivo (h)'];
 function pfValues(d){
  const [a,b,c,e,z]=d.steps;
@@ -2933,18 +2939,19 @@ function pfValues(d){
 }
 function pfExport(days,q,stats){
  if(!baseAudit)return;
- baseParams({De:q.from,Até:q.to,Transportadora:q.op||'Todos',Modal:q.modal||'Todos',Frota:q.k||'Todas','Meta (%)':80,'Limite T2.4 (min)':pf.cfg.limit,'Dia completo':'24 h por placa e data. T0 completa os intervalos sem etapa.','Eficiência (%)':stats.efficiency,'Disponibilidade média (%)':stats.availability});
- baseSheet('Frota por dia',[...pfCols,'T2 improdutivo (h)','Placa','Transportadora','Modal','Produtivas (h)','Improdutivas (h)','Total (h)','Viagens distintas'],
-  days.map(d=>[d.k,d.day,...pfValues(d),d.steps[1].lost/3600,d.p,d.op,d.modal,d.prod/3600,d.lost/3600,d.len/3600,d.ids.size]));
- baseSheet('Composição do ciclo',['Etapa','Planejado (h)','Produtivo (h)','Improdutivo (h)','Executado (h)'],stats.steps.map(s=>[s.stage,s.plan/3600,s.prod/3600,s.lost/3600,(s.prod+s.lost)/3600]));
- baseSheet('Por transportadora',['Transportadora','Veículo-dias','Produtivas (h)','Improdutivas (h)','Produtivo (%)','Meta (%)'],stats.carriers.map(c=>[c.name,c.n,c.prod/3600,24*c.n-c.prod/3600,100*c.prod/(86400*c.n),80]));
+ baseParams({De:q.from,Até:q.to,Transportadora:q.op||'Todos',Modal:q.modal||'Todos',Frota:q.k||'Todas','Meta (%)':80,'Limite T2.4 (min)':pf.cfg.limit,'Dia completo':'24 h por placa e data. T0 completa os intervalos sem etapa.','Eficiência (%)':stats.efficiency,'Disponibilidade produtiva (%)':stats.availability,'Improdutivo (%)':stats.inactive,'Placas por dia somadas':stats.plateDays,'Horas consideradas':stats.len/3600});
+ baseSheet('Frota por dia',[...pfCols,'Produtivo (h)','Produtivo (%)','Improdutivo (h)','T2 improdutivo (h)','Placa','Transportadora','Modal','Total (h)','Viagens distintas','Improdutivo (%)'],
+  days.map(d=>[d.k,d.day,...pfValues(d),d.prod/3600,100*d.prod/d.len,d.lost/3600,d.steps[1].lost/3600,d.p,d.op,d.modal,d.len/3600,d.ids.size,100*d.lost/d.len]));
+ baseSheet('Composição do ciclo',['Etapa','Planejado (h)','Produtivo (h)','Improdutivo (h)','Executado (h)','Produtivo (%)','Improdutivo (%)'],stats.steps.map(s=>[s.stage,s.plan/3600,s.prod/3600,s.lost/3600,(s.prod+s.lost)/3600,100*s.prod/stats.len,100*s.lost/stats.len]));
+ baseSheet('Por transportadora',['Transportadora','Veículo-dias','Produtivas (h)','Improdutivas (h)','Produtivo (%)','Meta (%)'],stats.carriers.map(c=>[c.name,c.n,c.prod/3600,24*c.n-c.prod/3600,c.percent,80]));
  const rows=[];
  for(const d of days)for(const x of Produtividade.intervals(d)){
   rows.push([d.k,d.day,d.p,d.op,d.modal,x.k,x.id,x.stage,Produtividade.iso(x.a),Produtividade.iso(x.b),x.len/3600,x.prod/3600,x.lost/3600,x.stage==='T0'?null:x.plan/3600,[...x.areas].join(' / '),[...x.categories].join(' / '),x.move/3600,x.stop/3600,x.gap/3600,x.reason,x.estimate?'Sim':'Não']);
  }
  baseSheet('Intervalos por frota e dia',['Frota do dia','Dia da análise','Placa','Transportadora','Modal','Prefixo no intervalo','ID Klaze','Etapa','Início','Fim','Horas','Produtivo (h)','Improdutivo (h)','Planejado da viagem (h)','Cerca','Categoria','Condução (h)','Parada (h)','Sem sinal (h)','Regra','Rateio estimado'],rows);
 }
-function pfCycle(steps){
+function pfCycle(stats){
+ const {steps}=stats;
  const shades=['#165969','#368c85','#4365a1','#927241','#78867e'];
  const total=k=>steps.reduce((s,x)=>s+x[k],0);
  const planned=total('plan'),actual=total('prod')+total('lost'),max=Math.max(1,planned,actual);
@@ -2956,14 +2963,15 @@ function pfCycle(steps){
  }).join('')+'</div><strong>'+pfH(plan?planned:actual)+'</strong></div>';
  const labels=['Trajeto vazio','Carregamento','Trajeto carregado','Descarga','Sem etapa'];
  return panel('Composição do ciclo','Horas no período. O plano é estimado por rateio. A faixa hachurada indica a parte improdutiva de cada etapa.',
- bar(true)+bar(false)+table(['Etapa','Planejado','Executado','Produtivo','Improdutivo'],steps.map((s,i)=>[
-  '<span class="av-key" style="background:'+shades[i]+'"></span>'+s.stage+' · '+labels[i],s.plan?f(s.plan/3600,2)+' h':'—',f((s.prod+s.lost)/3600,2)+' h',f(s.prod/3600,2)+' h',f(s.lost/3600,2)+' h']),'av-summary'));
+ bar(true)+bar(false)+table(['Etapa','Planejado','Executado','Produtivo','Improdutivo','% produtivo do dia','% improdutivo do dia'],[...steps.map((s,i)=>[
+  '<span class="av-key" style="background:'+shades[i]+'"></span>'+s.stage+' · '+labels[i],s.plan?f(s.plan/3600,2)+' h':'—',f((s.prod+s.lost)/3600,2)+' h',f(s.prod/3600,2)+' h',pfExact(s.lost),pfPct(100*s.prod/stats.len),pfPct(100*s.lost/stats.len)]),
+  ['Total',pfExact(planned),pfExact(stats.len),pfExact(stats.prod),pfExact(stats.lost),pfPct(stats.availability),pfPct(stats.inactive)]],'av-summary'));
 }
 function pfCarriers(carriers){
  const bars=carriers.map(c=>{
-  const p=Math.max(0,Math.min(100,c.prod/(86400*c.n))),pct=Math.round(p);
+  const p=Math.max(0,Math.min(100,c.percent)),pct=pfPct(p);
   const tip=c.name+' · '+pfH(c.prod)+' produtivas de '+pfH(c.n*86400)+' · '+pfInt(c.n)+' veículo-dias';
-  return '<div class="av-column" title="'+text(tip)+'"><div class="av-stack"><div style="height:'+(100-p)+'%">'+(p<=90?100-pct+'%':'')+'</div><div style="height:'+p+'%">'+(p>=10?pct+'%':'')+'</div></div><b>'+text(c.name)+'</b><small>'+pct+'% produtivo</small></div>';
+  return '<div class="av-column" title="'+text(tip)+'"><div class="av-stack"><div style="height:'+(100-p)+'%">'+(p<=90?pfPct(100-p):'')+'</div><div style="height:'+p+'%">'+(p>=10?pct:'')+'</div></div><b>'+text(c.name)+'</b><small>'+pct+' produtivo</small></div>';
  }).join('');
  return panel('Disponibilidade da frota','Tempo por transportadora, em ordem decrescente de disponibilidade. Cada veículo-dia representa 24 horas.',
  '<div class="av-legend"><span>Produtivo</span><span>Improdutivo</span><span>Meta de 80%</span></div><div class="av-scroll"><div class="av-grid" style="min-width:'+carriers.length*116+'px">'+bars+'</div></div>');
@@ -2976,7 +2984,7 @@ function pfNotes(days){
  '<p><b>Identificação.</b> Usamos o prefixo realizado e a placa do PBI Klaze + Maxtrack e do CSV Maxtrack. Na ausência de placa usamos o vínculo único do prefixo ou, sem vínculo, o próprio prefixo. Nos filtros vale o prefixo, a transportadora e o modal com maior duração nas etapas do dia. O modal vem do cadastro da grua. Sem viagem, usamos a telemetria e o cadastro disponível do prefixo.</p>'+
  '<p><b>Viagens e produtividade.</b> Contamos IDs Klaze distintos com etapa realizada no período, mesmo se a viagem atravessar a meia-noite. Produtividade = viagens divididas pelas placas distintas com viagem. Prefixo sem placa confirmada não entra na contagem de placas.</p>'+
  '<p><b>Horas realizadas.</b> Cada veículo-dia soma 24 h entre T1, T2, T3, T4 e T0. Horas produtivas e improdutivas fecham esse total. Eficiência = soma das horas produtivas ÷ (24 × quantidade de veículo-dias) × 100. As colunas por transportadora usam a mesma conta, com meta de 80%.</p>'+
- '<p><b>Médias.</b> Para cada caminhão calculamos a disponibilidade sobre suas 24 h diárias e as horas improdutivas por dia. Depois tiramos a média dos caminhões com peso igual. A eficiência dá o mesmo peso a cada veículo-dia. Os cartões arredondam só no final.</p>'+
+ '<p><b>Percentuais.</b> Cada placa conta uma vez por dia com registro, inclusive nos dias só com T0. Dividimos as horas produtivas ou improdutivas pela soma dessas contagens diárias × 24 h. O mesmo cálculo vale para a disponibilidade, a eficiência e cada transportadora no próprio recorte. Na composição, cada etapa mostra quanto contribui para o percentual total. As horas improdutivas médias são calculadas por placa-dia. Os valores são arredondados na exibição.</p>'+
  '<p><b>T1 e T3.</b> Movimento é produtivo. Parada só é produtiva em cliente, posto ou pátio operacional. Tempo sem sinal entra como improdutivo. <b>T2.</b> Filas, carregamento e os primeiros '+text(pf.cfg.limit)+' minutos de amarração são produtivos. O excedente é improdutivo. <b>T4.</b> Todo o tempo é produtivo.</p>'+
  '<p><b>T0.</b> Somamos os trechos sem etapa de viagem. Em cliente, posto ou pátio operacional o tempo é produtivo, inclusive parado. Fora dessas cercas ou sem localização válida, é improdutivo. A maior prioridade define a cerca. Durações de cerca são contadas para trás a partir do fim do evento. Movimento e parada são rateados pela duração. Em sobreposições, usamos a primeira etapa ativa e preferimos telemetria válida.</p>'+
  '<p><b>Planejamento estimado.</b> O PBI fornece a estimativa total da viagem em minutos. Rateamos esse total pela duração realizada de cada etapa e pelo dia. T0 planejado representa o saldo positivo de 24 h após o rateio, sem limitar planos acima de 24 h. Dias com estimativa faltante não recebem saldo planejado de T0. Gerar base de dados agrupa trechos consecutivos da mesma etapa, viagem, prefixo e regra, com início, fim, cercas e horas sem arredondamento.</p>'+
@@ -3004,16 +3012,16 @@ function pfReport(){
  const intro=top+(!wideTempo()?note('Sem a base de Tempo de Ciclo PBI Klaze + Maxtrack. Os eventos sem viagem estão em T0.'):'')+(!days.some(d=>d.parts.some(x=>x.gap<x.len))?note('Sem sinal de telemetria no recorte. T0 e trechos sem sinal de T1 e T3 entram como improdutivos.'):'');
  if(pf.view===1){
   const [visible,pager]=pageRows(days,100);
-  const body=visible.map(d=>{
-   const cells=pfValues(d).map(v=>f(v,2));
-   if(d.steps[1].lost>0)cells[4]+='<small class="av-extra">+ '+f(d.steps[1].lost/3600,2)+' h improdutivas</small>';
-   return ['<strong>'+text(d.k)+'</strong><small class="av-extra">'+text(d.p)+'</small>',dateBr(d.day),...cells];
-  });
-  return intro+panel('Dados Bruto','Horas decimais por frota e dia. O excedente de amarração aparece abaixo de T2. A base exportada detalha os horários de cada trecho.',table(pfCols,body,'av-raw')+pager)+pfNotes(days);
+  const body=visible.map(d=>[
+   '<strong>'+text(d.k)+'</strong><small class="av-extra">'+text(d.p)+'</small>',dateBr(d.day),
+   ...pfValues(d).map(v=>f(v,2)),f(d.prod/3600,2),pfPct(100*d.prod/d.len),f(d.lost/3600,2),f(d.steps[1].lost/3600,2)
+  ]);
+  return intro+'<div class="av-totals">'+kpis(pfTotals(stats))+'</div>'+panel('Dados Bruto','Totais de todo o período filtrado. A coluna de horas improdutivas inclui o excedente de amarração, detalhado em T2 improdutivo.',
+   table([...pfCols,'Produtivo (h)','% produtivo','Improdutivo (h)','T2 improdutivo (h)'],body,'av-raw')+pager)+pfNotes(days);
  }
- const cards=[['Viagens realizadas',pfInt(stats.trips)],['Placas distintas operando',pfInt(stats.plates)],['Horas realizadas',pfH(stats.len)],['Horas produtivas',pfH(stats.prod)],
-  ['Disponibilidade produtiva',pfPct(stats.availability),'Média por caminhão'],['Horas improdutivas',pfInt(stats.idle)+' h','Média diária por caminhão'],['Produtividade da Frota',stats.plates?pfInt(stats.trips/stats.plates):'—','Viagens por placa operando'],['Eficiência da Frota',pfPct(stats.efficiency),'Meta de 80%']];
- return intro+'<div class="av-cards">'+kpis(cards)+'</div>'+note(pfInt(days.length)+' veículo-dias de 24 h · '+pfInt(noTrip)+' sem viagem vinculada, contabilizados integralmente em T0. O tempo sem sinal em T1, T3 e T0 entra como improdutivo.')+pfCycle(stats.steps)+pfCarriers(stats.carriers)+pfNotes(days);
+ const cards=[['Viagens realizadas',pfInt(stats.trips)],['Placas distintas operando',pfInt(stats.plates)],['Horas realizadas',pfH(stats.len)],['Horas produtivas',pfExact(stats.prod)],
+  ['Disponibilidade produtiva',pfPct(stats.availability),'Horas produtivas ÷ horas consideradas'],['Horas improdutivas',pfExact(stats.lost),f(stats.idle,2)+' h por placa-dia · '+pfPct(stats.inactive)],['Produtividade da Frota',stats.plates?pfInt(stats.trips/stats.plates):'—','Viagens por placa operando'],['Eficiência da Frota',pfPct(stats.efficiency),'Meta de 80%']];
+ return intro+'<div class="av-cards">'+kpis(cards)+'</div>'+note(pfInt(days.length)+' veículo-dias de 24 h · '+pfInt(noTrip)+' sem viagem vinculada, contabilizados integralmente em T0. O tempo sem sinal em T1, T3 e T0 entra como improdutivo.')+pfCycle(stats)+pfCarriers(stats.carriers)+pfNotes(days);
 }
 main.addEventListener('change',e=>{
  const d=e.target.dataset;
