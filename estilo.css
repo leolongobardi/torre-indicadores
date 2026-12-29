@@ -527,3 +527,5 @@ details[open]>summary.km-row .km-label:before{transform:rotate(90deg)}
 .av-doc summary{font-weight:700;cursor:pointer;color:#11543d}
 @media(max-width:800px){.av-cards .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.av-line{grid-template-columns:68px 1fr 64px;gap:5px;font-size:11px}.av-track b{font-size:9px}}
 @media print{.av-scroll{overflow:visible}.av-grid{min-width:0!important;display:grid;grid-template-columns:repeat(8,1fr);gap:8px}.av-grid:after{display:none}.av-stack{position:relative;height:120px}.av-stack:after{content:"";position:absolute;top:20%;left:0;right:0;border-top:1px dashed #812d23}.av-column,.av-raw :is(th,td){font-size:7pt;min-width:0}.av-raw :is(th,td){padding:3px}.av-track,.av-stack{print-color-adjust:exact}}
+.av-track>div{container-type:inline-size}
+@container(max-width:20px){.av-track b{font-size:10px;writing-mode:vertical-rl}}

@@ -189,6 +189,22 @@ const Produtividade=(()=>{
    prod,lost,len:days.length*day,availability:100*mean('prod')/day,idle:mean('lost')/3600,
    efficiency:days.length?100*prod/(days.length*day):0};
  }
- return {compute,parse,rule,cats,date,iso,stamp,daily,summary};
+ function intervals(d){
+  const groups=[];
+  for(const x of d.parts){
+   const last=groups.at(-1);
+   const reason=x.stage==='T0'?(x.prod?'Cerca produtiva':'Fora de cerca produtiva ou sem localização válida'):
+    x.stage==='T1'||x.stage==='T3'?'Condução e parada autorizada. Lacuna sem sinal improdutiva':
+    x.stage==='T2.4'&&x.lost?'Acima do limite de amarração':'Etapa produtiva';
+   if(last&&last.b===x.a&&last.stage===x.stage&&last.id===x.id&&last.k===x.k&&last.reason===reason){
+    last.b=x.b;
+    for(const k of ['prod','lost','len','gap','move','stop','plan'])last[k]+=x[k];
+    last.estimate||=x.estimate;
+    last.areas.add(x.area);last.categories.add(x.cat);
+   }else groups.push({...x,reason,areas:new Set([x.area]),categories:new Set([x.cat])});
+  }
+  return groups;
+ }
+ return {compute,parse,rule,cats,date,iso,stamp,daily,summary,intervals};
 })();
 if(typeof module!=='undefined')module.exports=Produtividade;

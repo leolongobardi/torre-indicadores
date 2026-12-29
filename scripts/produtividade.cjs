@@ -63,3 +63,12 @@ test('Eficiência pondera dias, disponibilidade pondera caminhões',()=>{
  const s=P.summary(P.daily(P.compute([], [r,other],{limit:30,rules:[]},()=> 'Longa').parts));
  assert.equal(s.availability,50);assert.equal(s.idle,12);assert.equal(Math.round(s.efficiency),67);
 });
+test('Exportação une trechos contíguos da etapa sem misturar T0 ou dias',()=>{
+ const d=P.daily(P.compute([event(0,300,300),event(300,1200,0)],[row(0)],{limit:30,rules:[]},()=> 'M').parts);
+ const first=P.intervals(d[0]);
+ assert.equal(first.length,2);
+ assert.equal(first[0].stage,'T0');
+ assert.equal(first[1].a,base);assert.equal(first[1].b,base+1800);
+ assert.equal(first[1].prod,300);assert.equal(first[1].lost,1500);
+ assert.equal(sum(first,'len'),86400);
+});
