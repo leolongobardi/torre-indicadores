@@ -1236,3 +1236,32 @@ test('Detalhe e participação por grua e Modal nas duas visões de descarga',()
   assert.ok(trips[0].includes('v1'));
  }
 });
+test('Disponibilidade com duas abas, exportação de intervalos e dispersão local por destino',()=>{
+ const day='2026-12-28',rows=['MA01','MA23'].map((site,i)=>{
+  const r=Array(44).fill(null);
+  Object.assign(r,{0:day,1:'v'+i,2:'m'+i,3:day+'T00:00:00',4:'G1',6:'F'+i,29:day+'T10:00:00',30:day+'T11:00:00',31:60+i*60,37:site,39:'AAA'+i,40:'Operador'});
+  return r;
+ });
+ const c=context([{kind:'tempo',rows}]);c.Produtividade=require('../produtividade.js');
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.testView=(route,v=0)=>{
+  location.hash='#tempo/'+route;pf.ready=true;pf.events=[];pf.view=v;
+  tempoDayFilters.descarga.scatter='MA01';
+  baseAudit={sheets:[],params:[],figures:[]};
+  return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(s=>[s.title,s.rows]))];
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const [page,sheets]=c.window.testView('produtividade');
+ assert.equal((page.match(/class="kpi"/g)||[]).length,8);
+ assert.equal((page.match(/data-pf-view=/g)||[]).length,2);
+ assert.match(page,/Visão Gerencial.*Dados Bruto/);
+ assert.match(page,/Meta de 80%/);
+ assert.equal(sheets['Intervalos por frota e dia'].length,6);
+ assert.equal(sheets['Frota por dia'][0][16],24);
+ assert.match(c.window.testView('produtividade',1)[0],/T0 improdutivo/);
+ const [yard,audit]=c.window.testView('descarga');
+ assert.match(yard,/over-goal/);assert.match(yard,/\(1 registro\)/);
+ assert.doesNotMatch(yard,/Com quatro ou mais/);
+ assert.match(yard,/data-scatter="MA01" aria-pressed="true"/);
+ assert.match(yard,/data-scatter="MA23" aria-pressed="false"/);
+ assert.equal(audit['Descarga T4'].length,2);
+});
