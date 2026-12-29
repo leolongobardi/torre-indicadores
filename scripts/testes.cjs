@@ -1243,7 +1243,7 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
   return r;
  });
  const c=context([{kind:'tempo',rows}]);c.Produtividade=require('../produtividade.js');
- const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.timeline=i=>pfTimeline(pf.visible[i]);window.testView=(route,v=0)=>{
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.timeline=(i,parts)=>pfTimeline({...pf.visible[i],parts:parts||pf.visible[i].parts});window.testView=(route,v=0)=>{
   location.hash='#tempo/'+route;pf.ready=true;pf.events=[];pf.view=v;
   tempoDayFilters.descarga.scatter='MA01';
   baseAudit={sheets:[],params:[],figures:[]};
@@ -1279,6 +1279,18 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
  assert.match(timeline,/T0 · 00:00:00 – 10:00:00/);
  assert.match(timeline,/T4 · 10:00:00 – 11:00:00/);
  assert.match(timeline,/T0 · 11:00:00 – 24:00:00/);
+ const midnight=c.Produtividade.stamp(day+'T00:00:00');
+ const split=c.window.timeline(1,[
+  {stage:'T1',a:midnight,b:midnight+3600,prod:2700,lost:900},
+  {stage:'T3',a:midnight+3600,b:midnight+86400,prod:3600,lost:79200}
+ ]);
+ assert.equal((split.match(/class="av-span"/g)||[]).length,4);
+ assert.match(split,/T1 · 00:00:00 – 00:45:00 · Fim estimado/);
+ assert.match(split,/T1 · 00:45:00 – 01:00:00 · Início estimado/);
+ assert.match(split,/T3 · 01:00:00 – 02:00:00 · Fim estimado/);
+ assert.match(split,/T3 · 02:00:00 – 24:00:00 · Início estimado/);
+ assert.deepEqual([...split.matchAll(/height:100%;background-color:(#[a-f0-9]+)/g)].map(m=>m[1]),
+  ['T1 produtivo','T1 improdutivo','T3 produtivo','T3 improdutivo'].map(swatch));
  assert.equal((raw.match(/class="kpi"/g)||[]).length,6);
  assert.match(raw,/4,2%/);assert.match(raw,/95,8%/);
  assert.doesNotMatch(raw,/h improdutivas<\/small>/);
