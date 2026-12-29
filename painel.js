@@ -3015,8 +3015,8 @@ function pfTimeline(d){
  const ticks=Array.from({length:24},(_,i)=>'<span>'+String(i).padStart(2,'0')+'h</span>').join('');
  return '<section class="av-time"><h2>Linha do tempo · '+text(d.k)+'</h2><p>'+text(d.p)+' · '+dateBr(d.day)+' · '+text(d.op)+'</p>'+
   '<div class="av-time-total">'+pfExact(d.prod)+' produtivas &nbsp; · &nbsp; '+pfExact(d.lost)+' improdutivas &nbsp; · &nbsp; '+pfPct(100*d.prod/d.len)+' produtivo</div>'+
-  '<div class="av-time-scroll"><div class="av-time-day"><div class="av-ticks">'+ticks+'</div><div class="av-track">'+bars+'</div></div></div>'+
-  '<div class="av-readout"><button type="button" aria-label="Intervalo anterior" data-step="-1">‹</button><output aria-live="polite"></output><button type="button" aria-label="Próximo intervalo" data-step="1">›</button></div><div class="av-legend">'+legend+'</div>'+
+  '<div class="av-time-scroll"><div class="av-time-day"><div class="av-ticks">'+ticks+'</div><div class="av-time-track">'+bars+'</div></div></div>'+
+  '<div class="av-readout"><button type="button" aria-label="Intervalo anterior" data-step="-1">‹</button><output aria-live="polite"></output><button type="button" aria-label="Próximo intervalo" data-step="1">›</button></div><div class="av-time-legend">'+legend+'</div>'+
   '<p>Passe o mouse ou toque na barra para ver os horários. Use as setas do teclado para percorrer os intervalos. As listras indicam tempo improdutivo.</p>'+
   (spans.some(s=>s.kind==='mixed')?'<p>Quando há duas cores na vertical, a altura indica a proporção de cada tempo. A telemetria informa o início e o fim do intervalo, sem o horário da mudança de condição.</p>':'')+'</section>';
 }

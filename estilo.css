@@ -546,17 +546,17 @@ button.av-fleet{padding:2px 0;min-height:0;font-size:inherit;text-align:left;bor
 .av-time-scroll{overflow-x:auto;padding:3px 0}
 .av-time-day{min-width:840px;padding-bottom:5px}
 .av-ticks{display:grid;grid-template-columns:repeat(24,1fr);font-size:12px;color:#40596b;margin-bottom:6px}
-.av-track{height:80px;position:relative;background:#edf1f4}
-.av-track:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#ffffff88 1px,transparent 1px) 0 0 / calc(100% / 24) 100%;pointer-events:none}
-button.av-span{position:absolute;top:0;height:100%;border:0;border-radius:0;padding:0;min-width:0;overflow:hidden}
-.av-span i{display:block;width:100%;pointer-events:none}
-.av-hatch{background-image:repeating-linear-gradient(135deg,transparent 0 4px,#172e4838 4px 6px)}
+.av-time-track{height:80px;position:relative;background:#edf1f4}
+.av-time-track:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#ffffff88 1px,transparent 1px) 0 0 / calc(100% / 24) 100%;pointer-events:none}
+button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-height:0;position:absolute;top:0;height:100%;border:0;border-radius:0;padding:0;min-width:0;overflow:hidden}
+.av-span i{display:block;flex:none;width:100%;pointer-events:none}
+.av-hatch{background-image:repeating-linear-gradient(135deg,transparent 0 4px,#172e4859 4px 6px)}
 .av-span[aria-current],.av-span:focus-visible{outline:2px solid #112d3e;outline-offset:0;z-index:1}
 .av-time output{display:block;background:#edf6f1;border-radius:8px;padding:12px;font-weight:650;line-height:1.6;overflow-wrap:anywhere}
-.av-legend{margin:20px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(212px,1fr));gap:12px 24px;font-size:13px}
-.av-legend span{display:flex;align-items:center;gap:7px}
-.av-legend i{width:15px;height:15px;border-radius:3px}
-.av-legend b{margin-left:auto}
+.av-time-legend{margin:20px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(212px,1fr));gap:12px 24px;font-size:13px}
+.av-time-legend span{display:flex;align-items:center;gap:7px}
+.av-time-legend i{width:15px;height:15px;border-radius:3px}
+.av-time-legend b{margin-left:auto}
 .av-readout{display:grid;grid-template-columns:auto 1fr auto;gap:6px}
 .av-readout button{font-size:22px;padding:0 12px}
 @media(max-width:600px){.av-time h2{font-size:17px}.av-time output{font-size:12px;padding:8px}.av-time-total{font-size:13px}}

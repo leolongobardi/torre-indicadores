@@ -1262,6 +1262,18 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
  assert.match(raw,/data-pf-time="1"/);
  const timeline=c.window.timeline(1);
  assert.match(timeline,/Linha do tempo · F1/);
+ assert.match(timeline,/class="av-time-track"/);
+ assert.match(timeline,/class="av-time-legend"/);
+ assert.doesNotMatch(timeline,/class="av-(track|legend)"/);
+ assert.match(page,/class="av-track"/);
+ assert.match(page,/class="av-legend"/);
+ const keys=[...timeline.matchAll(/<span><i class="([^"]*)" style="background-color:(#[a-f0-9]+)"><\/i>(T[0-4] (?:im)?produtivo)/g)];
+ assert.equal(keys.length,8);
+ assert.equal(new Set(keys.map(m=>m[2])).size,8);
+ for(const [,cls,,label] of keys)assert.equal(cls==='av-hatch',label.includes('improdutivo'));
+ const swatch=label=>keys.find(m=>m[3]===label)[2];
+ const colors=[...timeline.matchAll(/height:100%;background-color:(#[a-f0-9]+)/g)].map(m=>m[1]);
+ assert.deepEqual(colors,['T0 improdutivo','T4 produtivo','T0 improdutivo'].map(swatch));
  assert.equal((timeline.match(/class="av-span"/g)||[]).length,3);
  assert.equal((timeline.match(/<span>\d{2}h<\/span>/g)||[]).length,24);
  assert.match(timeline,/T0 · 00:00:00 – 10:00:00/);
