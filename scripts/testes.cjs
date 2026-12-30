@@ -1332,6 +1332,8 @@ test('Carregamento · filas zeradas, média de amarração por dia e conferênci
  const rows=[make(1,27,null,21,12),make(2,27,20,21,15),make(3,27,null,21,null,151),
   make(4,28,null,20,8),make(5,28,null,20,null),make(6,29,101,51,41),make(7,29,100,50,null)];
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const onInput=[];
+ c.document.main.addEventListener=(type,fn)=>{if(type==='input')onInput.push(fn)};
  const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.bands=outlierBands;window.inspectT2=(mode,all=false,crit='off',stage='')=>{
   location.hash='#tempo/carga'+mode;tempoDayFilters.carga.day='2026-12-27';dateModel='loading';tempoOptions.critical=crit;
   outFilter.stage=stage;outFilter.view=all==='none'?'none':all?'all':'only';charts.length=0;baseAudit={sheets:[],params:[],figures:[]};
@@ -1376,4 +1378,33 @@ test('Carregamento · filas zeradas, média de amarração por dia e conferênci
  const bands=c.window.bands([0,15,30,45,60,90,120,180,240,300,360,480,600,710,720,721,5000,null].map(total=>({total})));
  assert.deepEqual(Array.from(bands,b=>b[1]),[2,1,1,1,1,1,1,1,1,1,1,1,2,2]);
  assert.ok(Math.abs(bands.reduce((a,b)=>a+b[2],0)-100)<1e-9);
+
+ assert.equal(bands.at(-1)[3],100);
+ assert.equal(bands[1][3],300/17);
+ assert.equal(c.window.bands([{total:null}])[0][3],null);
+ assert.match(loading.html,/5 \(83%\)<\/b><b>83%/);
+ assert.match(loading.html,/Acumulado/);
+ assert.match(all.html,/Limites, ocorrências e impacto dos outliers por etapa/);
+ assert.match(all.html,/Viagens afetadas/);
+ assert.match(all.html,/Máximo fora/);
+ const input={dataset:{otAxis:'2'},validity:{},closest:()=>({querySelector:()=>canvas})};
+ canvas.dataset={chart:'0'};
+ const calibrate=value=>{
+  axis.length=ys.length=0;
+  input.value=value;input.valueAsNumber=Number(value);
+  for(const listener of onInput)listener({target:input});
+ };
+ calibrate('21');
+ assert.equal(axis[7],'>21');
+ assert.equal(ys.filter(y=>y===12).length,1);
+ assert.equal(show('2','none').s['Auditoria Carregamento'].length,6);
+ assert.match(show('2','none').html,/Linha >21 min · 1 viagem/);
+ assert.match(show('',true).html,/Linha >180 min/);
+ assert.match(show('2','none').html,/data-ot-axis="2" value="21"/);
+ calibrate('0');
+ assert.equal(axis.length,0);
+ calibrate('3');
+ assert.deepEqual(axis.slice(0,5),['0','1','2','3','>3']);
+ calibrate('');
+ assert.equal(axis[7],'>60');
 });
