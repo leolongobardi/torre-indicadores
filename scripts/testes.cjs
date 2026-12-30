@@ -619,7 +619,7 @@ test('Agenda usa os quatro horários brutos, preserva a virada do dia e separa a
  assert.match(modal,/Fim estimado pela duração/);
 });
 
-test('Descarga Diário usa AE e os horários de AC e AD sem depender de destino',()=>{
+test('Descarga Diário trata ausência de destino como outlier e preserva AE, AC e AD ao incluir',()=>{
  const r=Array(37).fill(null);
  Object.assign(r,{0:'2026-12-14',1:'x',2:'y',3:'2026-12-14T22:30:00',20:'2026-12-15T04:20:00',
   29:'2026-12-15T23:35:00',30:'2026-12-16T00:15:00',31:42});
@@ -627,6 +627,10 @@ test('Descarga Diário usa AE e os horários de AC e AD sem depender de destino'
  let change;
  c.document.main.addEventListener=(k,fn)=>{if(k==='change')change=fn;};
  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+ assert.doesNotMatch(c.document.main.innerHTML,/23h · Tempo de pátio · 42,0 min/);
+ assert.match(c.document.main.innerHTML,/Nº registros outliers<\/span><strong>1</);
+ c.document.main.querySelector=()=>null;
+ change({target:{hasAttribute:()=>false,dataset:{change:'tempo-operation-outliers'},value:'incluir'}});
  for(const [value,d] of [['allocation',14],['loading',15],['end',16]]){
   change({target:{hasAttribute:()=>false,dataset:{change:'date-model'},value}});
   const html=c.document.main.innerHTML;
@@ -1407,4 +1411,46 @@ test('Carregamento · filas zeradas, média de amarração por dia e conferênci
  assert.deepEqual(axis.slice(0,5),['0','1','2','3','>3']);
  calibrate('');
  assert.equal(axis[7],'>60');
+});
+
+test('Descarga · acumulado por pátio, dias sem chegada, dispersão e auditoria T4',()=>{
+ const make=(i,site,m,d=1)=>{
+  const day='2026-12-0'+d;
+  return Object.assign(Array(44).fill(null),{0:day,1:'id'+i,2:'max'+i,3:day+'T01:00:00',6:'CM'+i,29:day+'T06:00:00',30:day+'T07:00:00',31:m,37:site});
+ };
+ const rows=[make(1,'MA01',15),make(2,'OR01',240),make(3,'MA23',30.5,3),make(4,null,40),
+  make(5,'   ',800),make(6,'MA01',14),make(7,'MA23',241),make(8,'MA01',null),make(9,null,null)];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga/acumulado';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.inspectYard=(mode,view='only',cause='',include=false)=>{
+  location.hash='#tempo/descarga/'+mode;
+  yardAuditFilter.view=view;yardAuditFilter.cause=cause;
+  accFilters.descarga.outliers=include?'incluir':'excluir';
+  accFilters.descarga.scatter='MA01';
+  baseAudit={sheets:[],params:[],figures:[]};
+  const html=tempoReport();return {html,s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))};
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const run=c.window.inspectYard;
+ const {html,s}=run('acumulado');
+ assert.match(html,/class="kpis"[^]*Tempo de descarga mensal[^]*Dez-26[^]*Tempo de descarga diário/);
+ assert.doesNotMatch(html,/Resultados mensais|Horas perdidas por origem|Sem destino|NaN/);
+ const plots=html.slice(html.indexOf('Tempo de descarga mensal'),html.indexOf('Tempo diário por origem'));
+ assert.doesNotMatch(plots.replace(/<[^>]*>/g," "),/\d,\d/);
+ assert.match(plots,/95 min · 3 viagens/);
+ assert.match(html,/Fábricas[^]*Monte Alegre[^]*Puma[^]*Pátios externos[^]*Pátio de Castro/);
+ assert.match(html,/Chegadas por hora e destino · média diária[^]*Distribuição das viagens por faixa de T4[^]*Dispersão · hora de início/);
+ assert.match(html,/data-scatter="MA01" aria-pressed="true"/);
+ assert.equal(s['Viagens do acumulado'].length,3);
+ assert.equal(s['Chegadas médias por hora'].find(r=>r[0]==='Monte Alegre')[7],2/3);
+ assert.equal(s['T4 diário · Pátios externos'][1][1],null);
+ assert.equal(s['T4 diário · Pátios externos'][2][1],30.5);
+ assert.equal(run('acumulado','all','',true).s['Viagens do acumulado'].length,7);
+ const audit=run('outlier');
+ assert.match(audit.html,/data-ot-axis="5"[^]*Acumulado[^]*Conferência por viagem/);
+ assert.equal(audit.s['Auditoria T4'].length,5);
+ assert.equal(audit.s['Auditoria T4'].find(r=>r[11]==='id5')[10],'Sem destino · Acima do máximo');
+ assert.equal(run('outlier','all').s['Auditoria T4'].length,9);
+ assert.equal(run('outlier','none').s['Auditoria T4'].length,3);
+ assert.equal(run('outlier','only','missing').s['Auditoria T4'].length,3);
+ assert.equal(run('outlier','only','high').s['Auditoria T4'].length,2);
 });
