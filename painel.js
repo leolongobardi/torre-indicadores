@@ -546,19 +546,27 @@ const arrivalColor='#a34413';
 function combo(labels,columns,volumes,names,target=null,compact=false,hideLegend=false,yard=false,precise=false,period=false){
  if(!labels.length)return note('Sem registros no período.');
  const yardHours=yard&&labels.length===24&&names[0]==='Tempo de pátio';
- const colors=[...stageColors,'#999'],w=yardHours?680:Math.max(compact?(period?300:260):620,labels.length*(period?(compact?50:39):47)+100),base=193,top=26,left=54,right=w-53;
+ const direct=yardHours||period||precise;
+ const colors=[...stageColors,'#999'],w=yardHours?680:Math.max(compact?(period?300:260):620,labels.length*(period?(compact?50:39):47)+100),base=193,top=26,left=direct?9:54,right=w-(direct?9:53);
  const totals=columns.map(c=>c.reduce((a,b)=>a+(b||0),0)),upper=Math.max(1,target||0,...totals)*1.15,vol=period?4*Math.ceil(Math.max(1,...volumes)/4):Math.max(1,...volumes);
  const x=i=>left+(right-left)*(i+.5)/labels.length,y=n=>base-(base-top)*n/upper;
  const points=volumes.map((v,i)=>[x(i),base-(base-top)*v/vol]);
- let svg='';
- for(let i=0;i<=4;i++){const yy=base-(base-top)*i/4;svg+=`<path d="M${left} ${yy}H${right}" stroke="#e1e8e4"/><text x="26" y="${yy}">${f(yard?Math.round(upper*i/4):upper*i/4,0)}</text><text x="${w-24}" y="${yy}">${f(yard?Math.round(vol*i/4):vol*i/4,0)}</text>`;}
+ let svg='',dataLabels='';
+ for(let i=0;i<=4;i++){
+  const yy=base-(base-top)*i/4;
+  svg+=`<path d="M${left} ${yy}H${right}" stroke="#e1e8e4"/>`;
+  if(!direct)svg+=`<text x="26" y="${yy}">${f(upper*i/4,0)}</text><text x="${w-24}" y="${yy}">${f(vol*i/4,0)}</text>`;
+ }
  columns.forEach((c,i)=>{let acc=0;const bw=Math.min(38,(right-left)/labels.length*.61);
   c.forEach((v,j)=>{const height=Math.max(0,v||0);acc+=height;svg+=`<rect x="${x(i)-bw/2}" y="${y(acc)}" width="${bw}" height="${base-y(height)}" fill="${colors[j]}"><title>${labels[i]} · ${names[j]} · ${period?f(Math.round(v),0)+' min · '+volumes[i]+' viagens':precise?f(v,2)+(names[j]==='Horas perdidas'?' h':' min'):min(v)}</title></rect>`;});
-  svg+=(period?'':`<text x="${x(i)}" y="${y(acc)-5}">${precise?f(totals[i],2):yard?(volumes[i]?yardHours?f(Math.round(totals[i]),0):f(totals[i]):''):f(totals[i],0)}</text>`)+`<text x="${x(i)}" y="213">${labels[i]}</text>`;
+  const value=precise?f(totals[i],2):f(Math.round(totals[i]),0);
+  if(!direct||volumes[i])dataLabels+=`<text x="${x(i)}" y="${y(acc)-6}">${direct?value:f(totals[i],0)}</text>`;
+  svg+=`<text x="${x(i)}" y="213">${labels[i]}</text>`;
  });
  if(target!==null)svg+=`<path d="M${left} ${y(target)}H${right}" stroke="#ba3a36" stroke-dasharray="6 4"/>`;
  svg+=`<polyline points="${points.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#403c86" stroke-width="2"/>`+points.map(([xx,yy],i)=>`<circle cx="${xx}" cy="${yy}" r="3" fill="#403c86"><title>${volumes[i]} viagens</title></circle>`).join('');
- return (baseAudit?baseStacks(names,labels.map((label,i)=>[label,...columns[i],volumes[i],target]),['Volume','Meta']):'')+(hideLegend?'':legend(names.map((n,i)=>[colors[i],n]).concat([['#403c86','Volume de viagens · eixo direito']],target===null?[]:[['#ba3a36','Meta '+(period?f(Math.round(target),0)+' min':min(target))]])))+`<div class="plot-scroll"><svg role="img" aria-label="Médias em minutos e volume em viagens" viewBox="0 0 ${w} 224" style="height:224px;width:100%;min-width:${yardHours?480:w}px;font:11px system-ui;text-anchor:middle;fill:#364e44">${period?'':`<text x="26" y="12">min</text><text x="${w-26}" y="12">viagens</text>`}${svg}</svg></div>`;
+ svg+=direct?`<g class="bar-values" pointer-events="none" font-weight="650" stroke="white" stroke-width="3" paint-order="stroke" fill="#183b32">${dataLabels}</g>`:dataLabels;
+ return (baseAudit?baseStacks(names,labels.map((label,i)=>[label,...columns[i],volumes[i],target]),['Volume','Meta']):'')+(hideLegend?'':legend(names.map((n,i)=>[colors[i],n]).concat([['#403c86',direct?'Volume de viagens':'Volume de viagens · eixo direito']],target===null?[]:[['#ba3a36','Meta '+(period?f(Math.round(target),0)+' min':min(target))]])))+`<div class="plot-scroll"><svg role="img" aria-label="${names[0]==='Horas perdidas'?'Horas perdidas':'Médias em minutos'} e volume em viagens" viewBox="0 0 ${w} 224" style="height:224px;width:100%;min-width:${yardHours?480:w}px;font:11px system-ui;text-anchor:middle;fill:#364e44">${direct?'':`<text x="26" y="12">min</text><text x="${w-26}" y="12">viagens</text>`}${svg}</svg></div>`;
 }
 function fieldHistory(rows,mode='field'){
  const cycle=mode==='cycle',drop=mode==='drop';
@@ -745,6 +753,7 @@ function stageInsights(rows,yard=false){
   const name=!i?'≤'+limit:limit===Infinity?'>'+prev:(Number.isInteger(prev)?prev+1:'>'+prev)+'–'+limit;
   return {name:name.replaceAll('.',','),limit,value:n,sub:pct(n,rows.length),color:limit<=target?0:limit<=90?1:2};
  });
+ const craneHours=21;
  const groups=yard?[...group(rows.filter(r=>r[29]&&r[37]),r=>r[37])]:[...group(rows,r=>r[5])];
  const bands=[[],[],[],[]];
  const stats=groups.map(([name,list])=>{
@@ -757,7 +766,7 @@ function stageInsights(rows,yard=false){
    bands[Math.min(3,j-start-1)].push(...sorted.slice(i,j));i=j;
   }
   if(yard)return {name,n:list.length};
-  return {name,n:list.length,rate:list.length/24,load:mean(series(list,16)),queue:sum(list,14)/list.length,loss:excess(list)};
+  return {name,n:list.length,rate:list.length/craneHours,load:mean(series(list,16)),queue:sum(list,14)/list.length,loss:excess(list)};
  }).sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name));
  const convoy=bands.map((list,i)=>({name:['1 (só ele)','2','3','4 ou mais'][i],value:mean(series(list,duration)),sub:list.length+' viagens',over:pct(list.filter(r=>r[duration]>target).length,list.length)+' > meta',color:i<2?0:1}));
  const total=excess(rows),long=excess(above);
@@ -801,7 +810,7 @@ function stageInsights(rows,yard=false){
  const ranking=prod.map(g=>`<div class="cm-row"><b>${text(g.name)}</b><span><i style="width:${100*g.n/prod[0].n}%"></i></span><b>${f(g.rate,2)} cm/h</b><small>${g.n} viagens</small></div>`).join('');
  return pair+  '<div class="field-pair load-pair">'+panel('Fila ou velocidade de carga?','Gruas com 5 viagens ou mais. Círculos maiores indicam mais horas acima da meta. Em laranja, a partir de 1 h.',
   baseFigure(['Grua Carregada','Viagens','Carga média','Fila média','Excesso h'],points.map(g=>[g.name,g.n,g.load,g.queue,g.loss]))+bubbles())+
-  panel('Produtividade da grua em cm/h','Até 10 gruas com maior volume. Caminhões por hora = viagens válidas ÷ 24.',
+  panel('Produtividade da grua em cm/h','Até 10 gruas com maior volume. Caminhões por hora = viagens válidas ÷ '+craneHours+' horas.',
   baseFigure(['Grua Carregada','Viagens','cm/h'],stats.map(g=>[g.name,g.n,g.rate]))+'<div class="cm-list">'+(ranking||'Sem gruas identificadas.')+'</div>')+'</div>';
 }
 function loadingNote(model2){
@@ -969,7 +978,7 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const codes=[...new Set(dots.map(family))].sort();
  const colors=new Map(codes.map((code,i)=>[code,`hsl(${Math.round(i*137.508)%360} 65% 36%)` ]));
  for(const c of cranes)c.parts=split(c.list);
- const ranking='<div class="tablewrap"><table><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${c.parts.map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
+ const ranking='<div class="tablewrap"><table class="crane-times"><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${c.parts.map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
  return '<div class="field-report'+(loading?' daily-load':'')+'"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,...(loading?[]:[['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)]]),['Tempo de campo (med)',loading&&valid.length?f(fieldMean(valid),2)+' min':min(fieldMean(valid))]])+
  panel('Tempo de campo por hora de chegada','Minutos médios por viagem. O rótulo no topo mostra o tempo total de campo.','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
  panel('Chegadas por hora e grua',loading?'Clique na grua para ver as horas por status e a agenda. %H Trab. = horas em Trabalhando ÷ horas registradas. O fundo mostra as chegadas. A borda indica a situação predominante na hora, considerando apontamentos com pelo menos 15 min dentro dela.':'',statusKey+heat)+
@@ -2723,7 +2732,7 @@ function yardPeriod(rows,from,to,q,include,source){
    })};
   });
   const title=plant?'Fábricas / pátios de curta distância':'Pátios externos';
-  const w=Math.max(480,days.length*Math.max(42,traces.length*10+12)+65),step=(w-58)/days.length;
+  const w=Math.max(480,days.length*40+65),step=(w-58)/days.length;
   const max=Math.max(20,...traces.map(t=>t.values.reduce((m,p)=>p?Math.max(m,Math.ceil(p.v/20)*20):m,0)));
   const X=i=>44+(i+.5)*step,Y=v=>198-174*v/max;
   let svg='';
@@ -2732,14 +2741,21 @@ function yardPeriod(rows,from,to,q,include,source){
    svg+='<path d="M40 '+Y(v)+'H'+(w-10)+'" stroke="#dfe8e3"/><text x="19" y="'+(Y(v)+4)+'">'+v+'</text>';
   }
   days.forEach((d,i)=>{svg+='<text x="'+X(i)+'" y="219">'+dateBr(d).slice(0,5)+'</text>'});
-  const slot=Math.min(24,step*.82/traces.length);
-  traces.forEach((t,j)=>t.values.forEach((p,i)=>{
-   if(!p)return;
-   const x=X(i)+(j-traces.length/2)*slot,y=Y(Math.max(0,p.v));
-   svg+='<rect x="'+(x+1)+'" y="'+y+'" width="'+(slot-2)+'" height="'+(198-y)+'" rx="1.5" fill="'+t.color+'"><title>'+text(t.name)+' · '+dateBr(days[i])+' · '+f(p.v,2)+' min · '+p.n+' viagens</title></rect>';
-  }));
+  let dots='';
+  for(const t of traces){
+   let path='';
+   t.values.forEach((p,i)=>{
+    if(!p)return;
+    const x=X(i),y=Y(Math.max(0,p.v));
+    const connected=t.values[i-1]&&Date.parse(days[i])-Date.parse(days[i-1])===86400000;
+    path+=(connected?'L':'M')+x+' '+y;
+    dots+='<circle cx="'+x+'" cy="'+y+'" r="3.8" fill="'+t.color+'" stroke="white" stroke-width="1.2"><title>'+text(t.name)+' · '+dateBr(days[i])+' · '+f(p.v,2)+' min · '+p.n+' viagens</title></circle>';
+   });
+   svg+='<path class="yard-series" d="'+path+'" fill="none" stroke="'+t.color+'" stroke-width="2.2" stroke-linejoin="round"/>';
+  }
+  svg+=dots;
   baseSheet('T4 diário · '+(plant?'Fábricas e curta':title),['Dia',...traces.map(t=>t.name)],days.map((d,i)=>[d,...traces.map(t=>t.values[i]?.v??null)]));
-  return panel('Tempo diário por origem · '+title,'T4 médio em minutos por local de descarga. Passe o cursor nas barras para ver o tempo e o volume.',
+  return panel('Tempo diário por origem · '+title,'T4 médio em minutos por local de descarga. Passe o cursor nos pontos para ver o tempo e o volume.',
    legend(traces.map(t=>[t.color,text(t.name)]))+
    '<div class="plot-scroll"><svg role="img" aria-label="T4 diário · '+title+'" viewBox="0 0 '+w+' 230" style="min-width:'+w+'px;width:100%;height:230px;font:11px system-ui;text-anchor:middle;fill:#364e44">'+svg+'</svg></div>');
  }
@@ -2776,7 +2792,8 @@ function accumulated(route,events,header){
  const controls=(loading?tempoModels({from,to,grua:q.dimension}):'')+'<div class="filters">'+
  (loading?'':yardModal('acc-modal',q.modal,choices.modal)+select('acc-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']]))+
  '<label>De<input type="date" data-change="acc-from" value="'+text(from)+'"></label><label>Até<input type="date" data-change="acc-to" value="'+text(to)+'"></label>'+
- select('acc-dimension',unit,q.dimension,[['','Todos'],...names.map(n=>[n,display(n)])])+'<button data-acc-clear>Todo o período</button></div>';
+ select('acc-dimension',unit,q.dimension,[['','Todos'],...names.map(n=>[n,display(n)])])+
+ (loading&&q.dimension&&!exportingReport?`<button data-hours="${text(q.dimension)}" data-from="${text(from)}" data-to="${text(to)}">Horas por status</button>`:'')+'<button data-acc-clear>Todo o período</button></div>';
  rows=rows.filter(r=>(loading||TempoCiclo.matches(r.raw,mapping,{modal:q.modal}))&&r.day>=from&&r.day<=to&&(!q.dimension||r.unit===q.dimension));
  if(!rows.length)return header+controls+note(from>to?'A data inicial deve vir antes da final.':'Sem viagens válidas para os filtros selecionados.');
  if(loading){
@@ -2813,32 +2830,39 @@ function accumulated(route,events,header){
   return panel(title,'Até oito maiores somas dos minutos acima da meta, convertidos em horas.',top.length?'<div class="yard-bars">'+top.map(([k,s])=>
    '<div><div><strong>'+text(format(k))+'</strong><span>'+hours(s.loss)+' · '+s.n+' viagens</span></div><div class="yard-track"><i style="width:'+100*s.loss/top[0][1].loss+'%"></i></div></div>').join('')+'</div>':note('Nenhuma viagem acima da meta.'));
  }
- function matrix(items,title,first,format){
+ function matrix(items,title,first,format,exportOnly=false){
   const cols=[first,'Viagens','Média (min)','P90 (min)','Na meta (%)','Horas perdidas'];
   baseSheet(title,cols,items.map(([k,s])=>[format(k),s.n,s.avg,s.p90,s.ok,s.loss]));
-  return panel(title,'P90 indica o tempo abaixo do qual ficam 90% das viagens.',table(cols,items.map(([k,s])=>[loading&&first==='Grua'&&!exportingReport?`<button class="field-agenda-link" data-hours="${text(k)}" data-from="${text(from)}" data-to="${text(to)}">${text(k)}</button>`:text(format(k)),f(s.n,0),f(s.avg,2),f(s.p90,2),pct(s.ok),f(s.loss,2)])));
+  if(exportOnly)return;
+  return panel(title,'P90 indica o tempo abaixo do qual ficam 90% das viagens.',table(cols,items.map(([k,s])=>[text(format(k)),f(s.n,0),f(s.avg,2),f(s.p90,2),pct(s.ok),f(s.loss,2)])));
  }
  baseParams({Modal:(loading?activeOptions().modal:q.modal)||'Todos','Período':from+' a '+to,'Média':method,'Meta (min)':target,[unit]:q.dimension||'Todos'});
  if(!loading&&baseAudit){exportRanges(rows.map(x=>x.raw));baseParams({'Incluir outliers T4':include,'Limites T4':rangeLabel(q.dimension)});}
  if(baseAudit)baseSheet('Viagens do acumulado',['Dia','ID Klaze',unit,'Origem','Hora de início','Minutos','Excesso min',...(loading?[...fieldNames,'T2 antes do preenchimento','Amarração original','Preenchida pela média']:[])],rows.map(r=>[r.day,r.id,r.unit,r.origin,r.hour,r.time,Math.max(0,r.time-target),...(loading?[...r.values,r.observed,r.raw[25],r.filled]:[])]));
+ if(loading&&baseAudit){
+  matrix(months,'Resultados mensais','Mês',dateLabel,true);
+  matrix(places.slice().sort((a,b)=>b[1].loss-a[1].loss),'Desempenho por grua',unit,display,true);
+ }
  const byHour=sets(r=>r.hour||'Sem hora');
- const observed=loading?stats(rows.map(r=>({...r,time:r.observed}))).avg:null;
  const composition=loading?fieldNames.map((_,i)=>{
   const avg=rs=>rs.reduce((s,r)=>s+(r.values[i]??0),0)/rs.length;
   return model2?mean([...group(rows,r=>r.day).values()].map(avg)):avg(rows);
  }):[];
  const delay=days.map(([,s])=>s.loss);
- const cards=kpis([['Tempo médio',minutes(total.avg)],['Viagens',f(total.n,0)],['Dentro da meta',pct(total.ok)],['P90',minutes(total.p90)],['Horas perdidas',hours(total.loss)],['Maior média diária',minutes(worst[1].avg),dateBr(worst[0])]]);
+ const mainCards=[['Tempo médio',minutes(total.avg)],['Viagens',f(total.n,0)],['Dentro da meta',pct(total.ok)]];
+ const lossCard=['Horas perdidas',hours(total.loss)];
+ const cards=loading?'<div class="load-summary">'+kpis([...mainCards,lossCard,
+  ...fieldNames.flatMap((name,i)=>i===0&&tempoOptions.critical==='off'?[]:[[name,minutes(composition[i])]])])+'</div>':
+  kpis([...mainCards,['P90',minutes(total.p90)],lossCard,['Maior média diária',minutes(worst[1].avg),dateBr(worst[0])]]);
  const trends=pair(plotTime(months,'mensal'),plotTime(days,'diário'));
- const overview=loading?trends+cards:cards+trends.replace('class="op-pair"','class="op-pair yard-periods"')+yardPeriod(rows,from,to,q,include,yardSource);
+ const overview=loading?cards+trends:cards+trends.replace('class="op-pair"','class="op-pair yard-periods"')+yardPeriod(rows,from,to,q,include,yardSource);
  return header+controls+overview+
- note(method+' A meta, o P90 e as horas perdidas são avaliados por viagem.')+
- (loading?panel('Composição do tempo de campo',fillNote+' '+rows.filter(r=>r.filled).length+' amarrações preenchidas. T2 antes do preenchimento · '+minutes(observed)+'.',table([...fieldNames,'T2 médio'],[[...composition,total.avg].map(minutes)])):'')+
- (loading?matrix(months,'Resultados mensais','Mês',dateLabel)+
+ note(method+(loading?' A composição segue a mesma média do T2.':' A meta, o P90 e as horas perdidas são avaliados por viagem.'))+
+ (loading?
  pair(ranking(places,'Horas perdidas por '+unit.toLowerCase(),display),ranking(origins,'Horas perdidas por mesorregião',k=>k)):ranking(places,'Horas perdidas por destino',display))+
- pair(panel('Horas perdidas por dia','Excesso individual sobre a meta, em horas.',combo(days.map(([d])=>dateLabel(d)),delay.map(v=>[v]),days.map(([,s])=>s.n),['Horas perdidas'],null,false,false,false,true).replace('>min</text>','>h</text>')),
- panel('Tempo médio por hora de chegada','Hora local e volume de viagens.',combo(byHour.map(([k])=>k==='Sem hora'?k:k+'h'),byHour.map(([,s])=>[s.avg]),byHour.map(([,s])=>s.n),['Média'],target,false,false,false,true)))+
- matrix(places.sort((a,b)=>b[1].loss-a[1].loss),'Desempenho por '+unit.toLowerCase(),unit,display)+
+ pair(panel('Horas perdidas por dia','Excesso individual sobre a meta, em horas.',combo(days.map(([d])=>dateLabel(d)),delay.map(v=>[v]),days.map(([,s])=>s.n),['Horas perdidas'],null,false,false,false,true)),
+ panel('Tempo médio por hora de chegada','Barras em minutos e linha de volume de viagens.',combo(byHour.map(([k])=>k==='Sem hora'?k:k+'h'),byHour.map(([,s])=>[s.avg]),byHour.map(([,s])=>s.n),['Média'],target,false,false,false,true)))+
+ (loading?'':matrix(places.sort((a,b)=>b[1].loss-a[1].loss),'Desempenho por destino',unit,display))+
  '<details><summary>Conferir resultados de cada dia</summary>'+matrix(days,'Resultados diários','Dia',dateBr)+'</details>';
 }
 

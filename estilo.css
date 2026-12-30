@@ -600,3 +600,8 @@ button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-heig
 .settings-hub>.panel input[type=number]{max-width:100%;padding:8px}
 .settings-hub>.panel input,.settings-hub>.panel select{border-radius:7px;border:1px solid var(--line);padding:8px}
 .settings-hub>.panel th{white-space:normal}
+.daily-load .crane-times{font-size:12px;line-height:1.2}
+.daily-load .crane-times :is(th,td){padding:4px 8px}
+.daily-load .crane-times th{padding-block:6px}
+.load-summary .kpis{grid-template-columns:repeat(auto-fit,minmax(min(135px,46%),1fr))}
+@media print{.daily-load .crane-times{font-size:8pt}.daily-load .crane-times :is(th,td){padding:2px 4px}}
