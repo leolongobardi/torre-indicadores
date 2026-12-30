@@ -565,3 +565,10 @@ button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-heig
 .ot-grid th,.ot-grid td{white-space:nowrap;padding:8px 10px}
 .ot-grid thead th{position:sticky;top:0;z-index:2;background:#e9f2ed}
 .ot-grid td:nth-child(n+6):nth-child(-n+11){text-align:right}
+@media(min-width:1051px){.op-pair.ot-plots{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+.ot-plots .chart{height:292px}
+.ot-bands{font-size:12px;font-variant-numeric:tabular-nums;display:grid;gap:5px}
+.ot-bands>div{display:grid;grid-template-columns:58px minmax(0,1fr) 100px;align-items:center;gap:8px;line-height:18px}
+.ot-bands span:nth-child(2){background:#edf2f5;border-radius:4px}
+.ot-bands i{display:block;height:11px;background:#20566c;border-radius:4px;print-color-adjust:exact}
+.ot-bands b{text-align:right}
