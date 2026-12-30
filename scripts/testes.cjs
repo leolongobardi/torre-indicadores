@@ -890,7 +890,8 @@ test('O cartão e o Excel de T2 usam as mesmas chegadas válidas, com peso igual
   return {html,sheet:baseAudit.sheets.find(x=>x.title===(route==='carga'?'Viagens consolidadas':'Viagens Tempo de Ciclo'))};
  };const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
- for(const [method,expected] of [['trip',30],['model2',30]])for(const route of ['carga','viagem']){
+ for(const method of ['trip','model2'])for(const route of ['carga','viagem']){
+  const expected=route==='carga'?35:30;
   const {html,sheet}=c.window.testT2(route,method,'2026-12-01');
   const col=sheet.headers.indexOf('T2 para média do painel (min)');
   const vals=sheet.rows.map(r=>r[col]).filter(Number.isFinite);
@@ -1322,4 +1323,34 @@ test('Disponibilidade com duas abas, exportação de intervalos e dispersão loc
  assert.match(yard,/data-scatter="MA01" aria-pressed="true"/);
  assert.match(yard,/data-scatter="MA23" aria-pressed="false"/);
  assert.equal(audit['Descarga T4'].length,2);
+});
+test('Carregamento · filas zeradas, média de amarração por dia e conferência dos outliers',()=>{
+ const make=(i,d,queue,load,tie,critical=null)=>{
+  const day='2026-12-'+d;
+  return Object.assign(Array(44).fill(null),{0:day,1:'id'+i,2:'m'+i,3:day+'T01:00:00',4:'G'+i,5:'CM'+i,16:critical,19:queue,20:day+'T05:00:00',22:load,25:tie});
+ };
+ const rows=[make(1,27,null,21,12),make(2,27,20,21,15),make(3,27,null,21,null,151),
+  make(4,28,null,20,8),make(5,28,null,20,null),make(6,29,101,51,41),make(7,29,100,50,null)];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.inspectT2=(mode,all=false,crit='off')=>{
+  location.hash='#tempo/carga'+mode;tempoDayFilters.carga.day='2026-12-27';dateModel='loading';tempoOptions.critical=crit;
+  outFilter.view=all?'all':'only';baseAudit={sheets:[],params:[],figures:[]};
+  const html=tempoReport();return {html,s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))}
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const daily=c.window.inspectT2('');
+ assert.match(daily.html,/41,17 min/);
+ const item=daily.s['Viagens consolidadas'].find(r=>r[2]==='id3');
+ assert.deepEqual([item[0],item[1],item[10],item[11],item[14],item[21],item[22]],[34.5,21,0,0,13.5,null,true]);
+ const acc=c.window.inspectT2('/acumulado').s['Viagens do acumulado'];
+ assert.deepEqual(Array.from(acc,r=>r[5]),[33,56,34.5,28,28,150]);
+ const audit=c.window.inspectT2('/outlier');
+ assert.match(audit.html,/Apenas outliers/);
+ assert.equal(audit.s['Auditoria T2'].length,1);
+ assert.equal(audit.s['Auditoria T2'][0][10],null);
+ assert.equal(c.window.inspectT2('/outlier',false,'on').s['Auditoria T2'].length,2);
+ const all=c.window.inspectT2('/outlier',true);
+ assert.equal(all.s['Auditoria T2'].length,7);
+ assert.match(all.html,/<mark>13,50/);
+ assert.equal(rows[2][25],null);
 });
