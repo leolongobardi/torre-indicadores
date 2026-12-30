@@ -665,7 +665,7 @@ test('Carregamento diário · T2.3 anterior, fila até cinco, comboio, produtivi
  const page=c.document.main.innerHTML,modal=c.window.abrir();
  assert.match(page,/15\/12 \(T2\.3\).*GR01.*37,0 min · Bloco B01/);
  assert.match(page,/Chegaram sem fila<\/span><strong>40,0%<\/strong><small>2 de 5 válidos/);
- assert.match(page,/0,21 cm\/h/);
+ assert.match(page,/0,24 cm\/h/);
  assert.match(page,/4 ou mais · 31,2 min/);
  assert.match(page,/Fila ou velocidade de carga\?/);
  assert.match(page,/Limites por apontamento · Aplicados/);
@@ -1256,6 +1256,7 @@ test('Detalhe e participação por grua e Modal nas duas visões de descarga',()
   location.hash='#tempo/'+route;
   mapping.set('G2',['Campo','Madeira']);
   tempoDayFilters.descarga.modal=accFilters.descarga.modal='Madeira';
+  if(route==='carga/acumulado')accFilters.carga.dimension='G1';
   baseAudit={sheets:[],params:[],figures:[]};
   return [tempoReport(),baseAudit.sheets,statusReport('2026-12-28','2026-12-28','G1')];
  };const loadOptions=`);
@@ -1491,11 +1492,12 @@ test('Descarga · limites por código, herança do padrão, gráficos e filtro p
  const [html,acc]=run('acumulado');
  assert.equal(acc['Viagens do acumulado'].length,4);
  const charts=html.slice(html.indexOf('Tempo de descarga mensal'),html.indexOf('Tempo diário por origem'));
- assert.doesNotMatch(charts,/>min<|>viagens<|>60<\/text><text[^>]+y="213"/);
+ assert.doesNotMatch(charts,/>min<|>viagens<|eixo direito/);
+ assert.equal((charts.match(/class="bar-values"[^>]*><text[^>]*>60<\/text>/g)||[]).length,2);
  assert.match(charts,/60 min · 4 viagens/);
  const origins=html.slice(html.indexOf('Tempo diário por origem'),html.indexOf('Chegadas por hora e destino'));
- assert.match(origins,/Fábricas [^]*Balança Aeroporto[^]*Estrada E[^]*Puma[^]*<rect [^]*Pátios externos[^]*Pátio de Pitanga/);
- assert.doesNotMatch(origins,/stroke-dasharray|<circle|Meta /);
+ assert.match(origins,/Fábricas [^]*Balança Aeroporto[^]*Estrada E[^]*Puma[^]*class="yard-series"[^]*Pátios externos[^]*Pátio de Pitanga/);
+ assert.doesNotMatch(origins,/stroke-dasharray|<rect |Meta /);
  const out=run('outlier')[1];
  assert.equal(out['Auditoria T4'].length,3);
  assert.ok(out['Auditoria T4'].some(x=>x[2]==='MA01'&&x[10]==='Acima do máximo'));
@@ -1551,4 +1553,33 @@ test('Parâmetros · salvar cada aba mantém as configurações das outras três
  }
  assert.deepEqual(saved.at(-1).grid[1],[['G1','Campo','Madeira']]);
  assert.deepEqual(saved.at(-1).grid[4],[['Fila','Trabalhando']]);
+});
+
+test('Ciclo · valores nas barras sem escalas laterais, linhas por origem e produtividade de 21 horas',()=>{
+ const rows=Array.from({length:42},(_,i)=>{
+  const day=i<21?'2026-12-27':'2026-12-28';
+  return Object.assign(Array(44).fill(null),{0:day,1:'id'+i,2:'m'+i,3:day+'T01:00:00',4:'G1',6:'P'+i,19:10,20:day+'T06:10:00',22:25,25:8,29:day+'T09:00:00',30:day+'T10:00:00',31:60,37:i%2?'OR01':'MA23'});
+ });
+ const render=route=>{
+  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/'+route;
+  vm.runInNewContext(fs.readFileSync(path.join(root,'painel.js'),'utf8')+';startDashboard()',c);
+  return c.document.main.innerHTML;
+ };
+ const daily=render('carga'),load=render('carga/acumulado'),yard=render('descarga/acumulado');
+ assert.match(daily,/class="crane-times"/);
+ assert.match(daily,/viagens válidas ÷ 21 horas[^]*1,00 cm\/h/);
+ assert.doesNotMatch(load,/Composição do tempo de campo|Resultados mensais|Desempenho por grua|Maior média diária|<span>P90</);
+ assert.match(load,/Tempo médio<\/span><strong>43,00 min[^]*Fila de carga<\/span><strong>10,00 min[^]*Carregamento<\/span><strong>25,00 min[^]*Amarração<\/span><strong>8,00 min[^]*Tempo de carregamento mensal/);
+ for(const [html,n] of [[render('descarga'),1],[load,4],[yard,4]]){
+  const graphs=[...html.matchAll(/<svg role="img" aria-label="(?:Médias em minutos|Horas perdidas) e volume em viagens"[^]*?<\/svg>/g)].map(m=>m[0]);
+  assert.equal(graphs.length,n);
+  for(const g of graphs){
+   assert.doesNotMatch(g,/>min<|>viagens<|<text x="26" /);
+   assert.match(g,/<polyline[^]*<circle[^]*<title>\d+ viagens<\/title>[^]*class="bar-values"[^>]*><text/);
+   assert.doesNotMatch(g.split('<g class="bar-values"')[0].replace(/<text [^>]*y="213">[^<]*<\/text>/g,''),/<text /);
+  }
+ }
+ const lines=yard.slice(yard.indexOf('Tempo diário por origem'),yard.indexOf('Chegadas por hora e destino'));
+ assert.equal((lines.match(/class="yard-series" d="M[^"]+L/g)||[]).length,2);
+ assert.doesNotMatch(lines,/<rect /);
 });
