@@ -209,7 +209,9 @@ async function truckRegistry(request,db,tempo=false){
  const valid=tempo?Array.isArray(grid)&&(grid.length===2||[3,4,5].includes(grid.length)&&
   (grid.length<5||Array.isArray(grid[4])&&grid[4].length<=1000&&grid[4].every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
    new Set(grid[4].map(r=>r[0].trim().toUpperCase())).size===grid[4].length)&&
-  (grid.length===3||Array.isArray(grid[3])&&grid[3].length<=1000&&grid[3].every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
+  (grid.length===3||Array.isArray(grid[3])&&grid[3].length<=1000&&grid[3].every(r=>Array.isArray(r)&&
+    (r.length===2||r.length===4&&r.slice(2).every(v=>Number.isFinite(v)&&v>=0)&&r[2]<=r[3])&&
+    r.slice(0,2).every(v=>typeof v==='string'&&v.trim()&&textCell(v)))&&
   new Set(grid[3].map(r=>r[0].trim().toUpperCase())).size===grid[3].length)&&
   Array.isArray(grid[2])&&grid[2].length===2&&grid[2].every(v=>Number.isFinite(v)&&v>=0)&&grid[2][0]<=grid[2][1])&&Array.isArray(grid[0])&&grid[0].length===4&&
   grid[0].every(r=>Array.isArray(r)&&r.length===2&&r.every(numberCell)&&(r[0]==null||r[1]==null||r[0]<=r[1]))&&

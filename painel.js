@@ -82,6 +82,23 @@ function baseStacks(labels,items,extra=[]){
  return baseFigure(['Categoria',...labels,...extra],items);
 }
 const tabs=(values,current)=>`<div class="tabs" aria-label="Seções">${values.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${current===k}">${l}</button>`).join('')}</div>`;
+// Cada lista considera os demais filtros, preservando alternativas no próprio campo.
+function related(rows,q,fields){
+ const entries=Object.entries(fields);
+ let scope=rows;
+ for(const [k,get] of entries){
+  if(!q[k])continue;
+  const next=scope.filter(r=>get(r)===q[k]);
+  if(next.length)scope=next;
+  else q[k]='';
+ }
+ const active=entries.filter(([k])=>q[k]);
+ return Object.fromEntries(entries.map(([key,get])=>{
+  const data=q[key]?rows.filter(r=>active.every(([k,read])=>key===k||read(r)===q[k])):scope;
+  return [key,[...new Set(data.map(get).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'pt-BR',{numeric:true}))];
+ }));
+}
+const asOptions=values=>[['','Todos'],...values.map(v=>[v,v])];
 const select=(key,label,v,opts)=>`<label>${label}<select data-change="${key}">${opts.map(([k,l])=>`<option value="${text(k)}"${String(k)===String(v)?' selected':''}>${text(l)}</option>`).join('')}</select></label>`;
 const kpis=rows=>`<div class="kpis">${rows.map(([label,v,note=''])=>`<div class="kpi"><span>${label}</span><strong>${v}</strong>${note?`<small>${note}</small>`:''}</div>`).join('')}</div>`;
 const panel=(title,sub,body,tools='')=>`<section class="panel"><div class="phead"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>${tools}</div>${body}</section>`;
@@ -381,9 +398,11 @@ const tabsCycle=[['visao','Visão geral'],['carga','Carregamento'],['campoDia','
 tabsCycle.push(['agendamento','Agendamento'],['agendamentoDia','Agendamento Diário'],['cercas','Tempos de Cerca'],['docs','Documentação geral']);
 function cycleRoute(){const id=location.hash.split('/')[1];return tabsCycle.some(([key])=>key===id)?id:'visao';}
 state.cycleTab=cycleRoute();
-const options=(rows,index,all)=>[['',all],...[...new Set(rows.map(r=>r[index]))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(x=>[x,x])];
+function tripInPeriod(r){
+ return (state.cycleTab==='descDia'?r[23]?.slice(0,10)===state.campoDia:state.cycleTab==='campoDia'?r[18]?.slice(0,10)===state.campoDia:(state.cycleTab==='descarga'?dropDate(r):r[0])>=state.inicio&&(state.cycleTab==='descarga'?dropDate(r):r[0])<=state.fim);
+}
 function tripFilter(){
- return tripRows.filter(r=> (state.cycleTab==='descDia'?r[23]?.slice(0,10)===state.campoDia:state.cycleTab==='campoDia'?r[18]?.slice(0,10)===state.campoDia:(state.cycleTab==='descarga'?dropDate(r):r[0])>=state.inicio&&(state.cycleTab==='descarga'?dropDate(r):r[0])<=state.fim)
+ return tripRows.filter(r=>tripInPeriod(r)
   &&(!['descDia','descarga'].includes(state.cycleTab)||!state.destino||r[22]===state.destino)
   &&['modal','meso','bloco','grua'].every(k=>!state[k]||r[xCycle[k]]===state[k])).map(r=>{const fld=r[state.outliers==='excluir'?20:19];if(!fld)return r;const copy=r.slice();copy[11]=fld[0];copy.splice(14,4,...fld.slice(1));return copy;});
 }
@@ -535,11 +554,11 @@ function combo(labels,columns,volumes,names,target=null,compact=false,hideLegend
  for(let i=0;i<=4;i++){const yy=base-(base-top)*i/4;svg+=`<path d="M${left} ${yy}H${right}" stroke="#e1e8e4"/><text x="26" y="${yy}">${f(yard?Math.round(upper*i/4):upper*i/4,0)}</text><text x="${w-24}" y="${yy}">${f(yard?Math.round(vol*i/4):vol*i/4,0)}</text>`;}
  columns.forEach((c,i)=>{let acc=0;const bw=Math.min(38,(right-left)/labels.length*.61);
   c.forEach((v,j)=>{const height=Math.max(0,v||0);acc+=height;svg+=`<rect x="${x(i)-bw/2}" y="${y(acc)}" width="${bw}" height="${base-y(height)}" fill="${colors[j]}"><title>${labels[i]} · ${names[j]} · ${period?f(Math.round(v),0)+' min · '+volumes[i]+' viagens':precise?f(v,2)+(names[j]==='Horas perdidas'?' h':' min'):min(v)}</title></rect>`;});
-  svg+=`<text x="${x(i)}" y="${y(acc)-5}">${period?f(Math.round(totals[i]),0):precise?f(totals[i],2):yard?(volumes[i]?yardHours?f(Math.round(totals[i]),0):f(totals[i]):''):f(totals[i],0)}</text><text x="${x(i)}" y="213">${labels[i]}</text>`;
+  svg+=(period?'':`<text x="${x(i)}" y="${y(acc)-5}">${precise?f(totals[i],2):yard?(volumes[i]?yardHours?f(Math.round(totals[i]),0):f(totals[i]):''):f(totals[i],0)}</text>`)+`<text x="${x(i)}" y="213">${labels[i]}</text>`;
  });
  if(target!==null)svg+=`<path d="M${left} ${y(target)}H${right}" stroke="#ba3a36" stroke-dasharray="6 4"/>`;
  svg+=`<polyline points="${points.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#403c86" stroke-width="2"/>`+points.map(([xx,yy],i)=>`<circle cx="${xx}" cy="${yy}" r="3" fill="#403c86"><title>${volumes[i]} viagens</title></circle>`).join('');
- return (baseAudit?baseStacks(names,labels.map((label,i)=>[label,...columns[i],volumes[i],target]),['Volume','Meta']):'')+(hideLegend?'':legend(names.map((n,i)=>[colors[i],n]).concat([['#403c86','Volume de viagens · eixo direito']],target===null?[]:[['#ba3a36','Meta '+(period?f(Math.round(target),0)+' min':min(target))]])))+`<div class="plot-scroll"><svg role="img" aria-label="Médias em minutos e volume em viagens" viewBox="0 0 ${w} 224" style="height:224px;width:100%;min-width:${yardHours?480:w}px;font:11px system-ui;text-anchor:middle;fill:#364e44"><text x="26" y="12">min</text><text x="${w-26}" y="12">viagens</text>${svg}</svg></div>`;
+ return (baseAudit?baseStacks(names,labels.map((label,i)=>[label,...columns[i],volumes[i],target]),['Volume','Meta']):'')+(hideLegend?'':legend(names.map((n,i)=>[colors[i],n]).concat([['#403c86','Volume de viagens · eixo direito']],target===null?[]:[['#ba3a36','Meta '+(period?f(Math.round(target),0)+' min':min(target))]])))+`<div class="plot-scroll"><svg role="img" aria-label="Médias em minutos e volume em viagens" viewBox="0 0 ${w} 224" style="height:224px;width:100%;min-width:${yardHours?480:w}px;font:11px system-ui;text-anchor:middle;fill:#364e44">${period?'':`<text x="26" y="12">min</text><text x="${w-26}" y="12">viagens</text>`}${svg}</svg></div>`;
 }
 function fieldHistory(rows,mode='field'){
  const cycle=mode==='cycle',drop=mode==='drop';
@@ -1199,6 +1218,9 @@ function cycle(){
  if(state.cycleTab==='meta')return heading('Análises Ciclo','Parâmetros','')+goalEditor()+goalEditor(true);
  if(state.cycleTab==='importacao')return heading('Análises Ciclo','Gerencie as planilhas do painel','Importação')+Gerencia.html('cycle');
  if(!cycleMin)return heading('Análises Ciclo','Tempo logístico por viagem','Sem dados')+emptyDashboard('Nenhuma base de ciclo','Importe uma planilha para abrir os indicadores.');
+ const dims={modal:r=>r[2],meso:r=>r[3],bloco:r=>r[4],grua:r=>r[5]};
+ if(['descarga','descDia'].includes(state.cycleTab))dims.destino=r=>r[13]!=null?r[22]:null;
+ const choices=related(tripRows.filter(tripInPeriod),state,dims);
  const rows=tripFilter(), audit=data.cycle.audit;
  if(baseAudit){
   baseParams({Início:state.inicio,Fim:state.fim,Dia:state.campoDia,Modal:state.modal,Mesorregião:state.meso,Bloco:state.bloco,Grua:state.grua,
@@ -1208,9 +1230,8 @@ function cycle(){
  }
  const displays={visao:cycleOverview,carga:loading,campoDia:fieldDay,campoSim:fieldSim,descarga:discharge,descDia:dropDay,viagens:cycleCases};
  const date=(k,l)=>`<label>${l}<input type="date" data-change="${k}" value="${state[k]}" min="${cycleMin}" max="${cycleMax}"></label>`;
- const mesoRows=state.meso?tripRows.filter(r=>r[3]===state.meso):tripRows;
- const filteredRows=state.bloco?mesoRows.filter(r=>r[4]===state.bloco):mesoRows;
- const controls=`<div class="filters">${['campoDia','descDia'].includes(state.cycleTab)?dayInput('campoDia',state.campoDia):date('inicio','De')+date('fim','Até')}${select('outliers','Outliers da etapa 2',state.outliers,[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']])}${select('modal','Modal',state.modal,options(tripRows,2,'Todos'))}${select('meso','Mesorregião',state.meso,options(tripRows,3,'Todas'))}${select('bloco','Bloco',state.bloco,options(mesoRows,4,'Todos'))}${select('grua','Grua',state.grua,options(filteredRows,5,'Todas'))}${['descarga','descDia'].includes(state.cycleTab)?select('destino','Destino',state.destino,options(tripRows.filter(r=>r[13]!=null),22,'Todos')):''}<button data-reset>Limpar filtros</button></div>`;
+ const cycleChoices=(k,all)=>[['',all],...choices[k].map(v=>[v,v])];
+ const controls=`<div class="filters">${['campoDia','descDia'].includes(state.cycleTab)?dayInput('campoDia',state.campoDia):date('inicio','De')+date('fim','Até')}${select('outliers','Outliers da etapa 2',state.outliers,[['excluir','Excluir apontamentos'],['incluir','Incluir apontamentos']])}${select('modal','Modal',state.modal,cycleChoices('modal','Todos'))}${select('meso','Mesorregião',state.meso,cycleChoices('meso','Todas'))}${select('bloco','Bloco',state.bloco,cycleChoices('bloco','Todos'))}${select('grua','Grua',state.grua,cycleChoices('grua','Todas'))}${['descarga','descDia'].includes(state.cycleTab)?select('destino','Destino',state.destino,cycleChoices('destino','Todos')):''}<button data-reset>Limpar filtros</button></div>`;
  const dates=`${iso(cycleMin)} a ${iso(cycleMax)}/${cycleMax.slice(0,4)}`;
  return heading('Análises Ciclo','Tempo logístico por viagem, etapa e frente de operação',dates)+controls+displays[state.cycleTab](rows)+footer(
   'Fontes disponíveis na aba Importação de Ciclo.',
@@ -1405,17 +1426,41 @@ const otherOptions={type:'Campo',modal:'',trim:'on',critical:'off'};
 let tempoOptions=otherOptions;
 const loadOptions={type:'',modal:''};
 const activeOptions=()=>tempoRoute()==='carga'?{...tempoOptions,...loadOptions}:tempoOptions;
-const tempoModels=()=>'<div class="filters">'+
+function loadChoices({from,to,grua}={}){
+ const options=activeOptions(),types=new Set(),modals=new Set();
+ for(const r of datedTempo()){
+  if(from&&r[0]<from||to&&r[0]>to||grua&&TempoCiclo.craneFor(r)!==grua)continue;
+  const [type,modal]=TempoCiclo.classify(r,mapping);
+  if(!options.modal||options.modal===modal)types.add(type);
+  if(!options.type||options.type===type)modals.add(modal);
+ }
+ if(options.type)types.add(options.type);
+ if(options.modal)modals.add(options.modal);
+ return select('rule-type','Tipo',options.type,asOptions([...types].sort()))+select('rule-modal','Modal',options.modal,asOptions([...modals].sort()));
+}
+const tempoModels=(scope={})=>'<div class="filters">'+
  select('tempo-method','Carregamento',tempoFilters.method,[['trip','Modelo 1 · por viagem'],['model2','Modelo 2 · médias diárias']])+
  select('rule-trim','Outliers',tempoOptions.trim,[['on','Aplicar limites'],['off','Sem limites']])+
  select('rule-critical','Fila crítica',tempoOptions.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']])+
- select('rule-type','Tipo',activeOptions().type,[['','Todos'],['Campo','Campo'],['Pátio','Pátio']])+
- select('rule-modal','Modal',activeOptions().modal,[['','Todos'],...[...new Set(['Longa',...[...mapping.values()].map(r=>r[1])])].map(v=>[v,v])])+'</div>';
+ loadChoices(scope)+'</div>';
 const defaultDestinations=[['MA20','Balança Aeroporto'],['MA23','Pátio de Castro'],['MA01','Monte Alegre'],['MA21','Balança Mandaçaia'],['MA55','Pátio de Pitanga'],['OR01','Puma'],['MA24','Balança Jaguariaíva'],['MA26','União da Vitória'],['MA34','Estrada E']];
 let yardNames=new Map(defaultDestinations);
 const yardName=code=>yardNames.get(String(code).trim().toUpperCase())||code;
+let yardRanges=new Map();
+const rangeFor=code=>yardRanges.get(String(code).trim().toUpperCase())??yardLimits;
+const rangeLabel=code=>!code&&yardRanges.size?'limites por destino':rangeFor(code).join(' a ')+' min';
+function applyDestinations(rows){
+ yardNames=new Map(rows.map(([k,v])=>[k.trim().toUpperCase(),v]));
+ yardRanges=new Map(rows.filter(r=>r.length===4).map(([k,,a,b])=>[k.trim().toUpperCase(),[a,b]]));
+}
+function exportRanges(records){
+ if(!baseAudit)return;
+ const codes=[...new Set(records.map(yardDestination))].sort();
+ baseSheet('Limites T4 por destino',['Código','Destino','Mínimo (min)','Máximo (min)'],codes.map(k=>[k,yardName(k),...rangeFor(k)]));
+}
 function destinationInputs(code='',label=''){
- return '<tr><td><input data-yard-code aria-label="Código do destino" maxlength="40" style="width:8em" value="'+text(code)+'"></td><td><input data-yard-name aria-label="Nome do destino" maxlength="160" style="width:100%;min-width:13em" value="'+text(label)+'"></td></tr>';
+ const limits=rangeFor(code).map((v,i)=>'<td><input data-yard-bound type="number" min="0" required step="any" style="width:7em" aria-label="'+(i?'Máximo':'Mínimo')+' em minutos" value="'+v+'"></td>').join('');
+ return '<tr><td><input data-yard-code aria-label="Código do destino" maxlength="40" style="width:8em" value="'+text(code)+'"></td><td><input data-yard-name aria-label="Nome do destino" maxlength="160" style="width:100%;min-width:13em" value="'+text(label)+'"></td>'+limits+'</tr>';
 }
 let yardLimits=[15,240],yardConfigError=false,readingConfig=false;
 const remoteConfig=typeof fetch==='function'&&location.protocol!=='file:'&&Portal.can('tempo');
@@ -1432,7 +1477,7 @@ async function readTempoConfig(){
   if(!Array.isArray(limits)||limits.length!==2||!limits.every(v=>Number.isFinite(v)&&v>=0)||limits[0]>limits[1])throw Error();
   if(grid.length){rules=grid[0];mapping=new Map(grid[1].map(([c,...pair])=>[c,pair]));}
   statusPairs=grid[4]??TempoCiclo.statusPairs;
-  yardNames=new Map(grid[3]??defaultDestinations);yardLimits=limits;configVersion=revision;configMessage='Revisão '+revision;
+  applyDestinations(grid[3]??defaultDestinations);yardLimits=limits;configVersion=revision;configMessage='Revisão '+revision;
  }catch{
   yardConfigError=true;configMessage='Não foi possível confirmar os parâmetros de T4. Tente novamente.';
  }finally{
@@ -1441,53 +1486,54 @@ async function readTempoConfig(){
  }
 }
 function settingsHeading(){
- const tabs=['parametros','documentacao','geocercas'].map((route,i)=>'<a href="#tempo/'+route+'"'+(tempoRoute()===route?' aria-current="page"':'')+'>'+['Parâmetros','Documentação','Cercas da frota'][i]+'</a>').join('');
+ const pages=[['parametros','Parâmetro Carregamento'],['parametros/descarga','Parâmetro de Descargas'],['parametros/gruas','Parâmetro Gruas'],['parametros/status','Parâmetro Status Carregamento'],['documentacao','Documentação'],['geocercas','Cercas da frota']];
+ const tabs=pages.map(([route,label])=>'<a href="#tempo/'+route+'"'+(location.hash==='#tempo/'+route?' aria-current="page"':'')+'>'+label+'</a>').join('');
  return heading('Configuração','Tempo de Ciclo · Regras e métodos','').replace('</header>','<nav class="integration-tabs" aria-label="Configuração">'+tabs+'</nav></header>');
 }
 function tempoConfig(){
- const cranes=[...new Set([...mapping.keys(),...(wideTempo()?rawTempo().map(TempoCiclo.craneFor):[])])].sort();
+ const section=location.hash.split('/')[2]||'carga';
+ const cranes=section!=='gruas'?[]:[...new Set([...mapping.keys(),...(wideTempo()?rawTempo().map(TempoCiclo.craneFor):[])])].sort();
  const limit=(v,n)=>'<input aria-label="'+n+'" style="width:7em" type="number" step="any" placeholder="Livre" data-limit value="'+(v??'')+'">';
  const save='<div class="filters"><button data-save-tempo '+(configVersion===null?'disabled':'')+'>Salvar parâmetros</button><span role="status" id="tempo-status">'+text(configMessage)+'</span></div>';
- const t4=yardLimits.map((v,i)=>'<label>Tempo '+(i?'máximo':'mínimo')+' (min)<input data-yard-limit type="number" min="0" required step="any" value="'+v+'"></label>').join('');
- return '<div class="import-hub settings-hub">'+settingsHeading()+save+
- '<div class="source-grid"><article class="source-box source-main"><div class="source-label"><strong>01 · Carregamento T2</strong></div>'+
-
- panel('Limites por apontamento','Minutos. Os limites são inclusivos. Deixe em branco para remover um limite.',
- table(['Etapa','Mínimo','Máximo'],rules.map((pair,i)=>[fieldNames[i],...pair.map((v,j)=>limit(v,fieldNames[i]+(j?' máximo':' mínimo')))])))+
- '</article><article class="source-box source-max"><div class="source-label"><strong>02 · Descarga T4</strong></div>'+
- panel('Outliers de descarga','Tempos fora da faixa e viagens sem destino são outliers. No relatório, escolha se devem entrar no cálculo. Os dois limites são inclusivos.',
- '<div class="filters">'+t4+'</div><p class="note">A meta de desempenho é de '+min(dropGoal)+'. Os limites de outliers não alteram a meta.</p>')+
- panel('Nomes dos destinos','Usados no gráfico de tempo médio de descarga. Preencha código e nome ou limpe os dois campos para remover. Confirme em Salvar parâmetros.',
- '<div class="tablewrap"><table><thead><tr><th>Código</th><th>Nome por extenso</th></tr></thead><tbody id="yard-names">'+[...yardNames].map(([code,label])=>destinationInputs(code,label)).join('')+'</tbody></table></div><div class="filters"><button type="button" data-add-yard>Adicionar destino</button></div>')+
- '</article><article class="source-box source-legacy"><div class="source-label"><strong>03 · Cadastro de gruas</strong></div>'+
- panel('Gruas · Tipo e modal','A Grua Carregada define o tipo e o modal. MA inicia como Pátio. As demais iniciam como Campo.',
+ const t4=yardLimits.map((v,i)=>'<label>Tempo padrão '+(i?'máximo':'mínimo')+' (min)<input data-yard-limit type="number" min="0" required step="any" value="'+v+'"></label>').join('');
+ const pages={
+ carga:()=> panel('Carregamento T2 · limites por apontamento','Minutos. Os limites são inclusivos. Deixe em branco para remover um limite.',
+ table(['Etapa','Mínimo','Máximo'],rules.map((pair,i)=>[fieldNames[i],...pair.map((v,j)=>limit(v,fieldNames[i]+(j?' máximo':' mínimo')))]))),
+ descarga:()=>panel('Descarga T4 · limites por destino','Valores em minutos, com mínimo e máximo inclusivos. Viagens sem destino são outliers. A meta permanece em '+min(dropGoal)+'.',
+ '<div class="tablewrap"><table><thead><tr><th>Código</th><th>Nome por extenso</th><th>Tempo mínimo (min)</th><th>Tempo máximo (min)</th></tr></thead><tbody id="yard-names">'+[...yardNames].map(([code,label])=>destinationInputs(code,label)).join('')+'</tbody></table></div><div class="filters"><button type="button" data-add-yard>Adicionar destino</button></div><p class="note">Para remover um destino, limpe o código e o nome. Códigos sem cadastro usam os limites padrão abaixo.</p><div class="filters">'+t4+'</div>'),
+ gruas:()=>panel('Gruas · Tipo e modal','A Grua Carregada define o tipo e o modal. MA inicia como Pátio. As demais iniciam como Campo.',
  table(['Grua Carregada','Tipo','Modal'],cranes.map(c=>{
  const [type,modal]=TempoCiclo.classify([,,,,c],mapping);
  return [text(c),'<select aria-label="Tipo" data-crane="'+text(c)+'">'+['Campo','Pátio'].map(v=>'<option '+(type===v?'selected':'')+'>'+v+'</option>').join('')+'</select>',
  '<input aria-label="Modal" data-modal maxlength="60" required value="'+text(modal)+'">'];
- })))+'</article><article class="source-box source-legacy"><div class="source-label"><strong>04 · Status Carregamento</strong></div>'+statusEditor()+'</article></div></div>';
+ }))),
+ status:statusEditor
+ };
+ return '<div class="import-hub settings-hub">'+settingsHeading()+save+(Object.hasOwn(pages,section)?pages[section]:pages.carga)()+'</div>';
 }
 async function saveTempo(button){
  const status=main.querySelector('#tempo-status');
+ const section=location.hash.split('/')[2]||'carga';
  button.disabled=true;
  try{
   const inputs=[...main.querySelectorAll('[data-limit]')];
-  if(inputs.some(i=>!i.checkValidity()))throw Error('Confira os limites numéricos.');
-  const bounds=rules.map((_,i)=>inputs.slice(i*2,i*2+2).map(el=>el.value===''?null:Number(el.value)));
+  if(section==='carga'&&(inputs.length!==rules.length*2||inputs.some(i=>!i.checkValidity())))throw Error('Confira os limites numéricos.');
+  const bounds=section!=='carga'?rules:rules.map((_,i)=>inputs.slice(i*2,i*2+2).map(el=>el.value===''?null:Number(el.value)));
   if(bounds.some(([a,b])=>a!=null&&b!=null&&a>b))throw Error('O mínimo deve ser menor ou igual ao máximo.');
-  const fields=[...main.querySelectorAll('[data-yard-limit]')],yard=fields.map(i=>i.valueAsNumber);
-  if(fields.length!==2||fields.some(i=>!i.checkValidity())||yard[0]>yard[1])throw Error('Confira os limites de T4. O mínimo deve ser menor ou igual ao máximo.');
+  const fields=[...main.querySelectorAll('[data-yard-limit]')],yard=section!=='descarga'?yardLimits:fields.map(i=>i.valueAsNumber);
+  if(section==='descarga'&&(fields.length!==2||fields.some(i=>!i.checkValidity())||yard[0]>yard[1]))throw Error('Confira os limites de T4. O mínimo deve ser menor ou igual ao máximo.');
   const modals=main.querySelectorAll('[data-modal]');
-  const map=[...main.querySelectorAll('[data-crane]')].map((el,i)=>[el.dataset.crane,el.value,modals[i].value.trim()]);
+  const map=section!=='gruas'?[...mapping].map(([k,v])=>[k,...v]):[...main.querySelectorAll('[data-crane]')].map((el,i)=>[el.dataset.crane,el.value,modals[i].value.trim()]);
   if(map.some(r=>!r[2]))throw Error('Preencha o modal de cada grua.');
-  const names=[...main.querySelectorAll('#yard-names tr')].map(row=>[row.querySelector('[data-yard-code]').value.trim().toUpperCase(),row.querySelector('[data-yard-name]').value.trim()]).filter(([c,n])=>c||n);
+  const names=section!=='descarga'?[...yardNames].map(([k,v])=>[k,v,...(yardRanges.get(k)||[])]):[...main.querySelectorAll('#yard-names tr')].map(row=>[row.querySelector('[data-yard-code]').value.trim().toUpperCase(),row.querySelector('[data-yard-name]').value.trim(),...[...row.querySelectorAll('[data-yard-bound]')].map(el=>el.valueAsNumber)]).filter(([c,n])=>c||n);
+  for(const [code,,a,b] of names)if(section==='descarga'&&(!Number.isFinite(a)||!Number.isFinite(b)||a<0||a>b))throw Error('Confira os limites de '+code+'. Use valores não negativos e mínimo menor ou igual ao máximo.');
   if(names.some(([c,n])=>!c||!n)||new Map(names).size!==names.length)throw Error('Confira códigos repetidos e campos incompletos nos destinos.');
-  const groups=[...main.querySelectorAll('[data-status-from]')].map(el=>[el.dataset.statusFrom,el.value.trim()]);
-  if(!groups.length||groups.some(([,label])=>!label))throw Error('Preencha os grupos de Status Carregamento.');
+  const groups=section!=='status'?statusPairs:[...main.querySelectorAll('[data-status-from]')].map(el=>[el.dataset.statusFrom,el.value.trim()]);
+  if(section==='status'&&(!groups.length||groups.some(([,label])=>!label)))throw Error('Preencha os grupos de Status Carregamento.');
   const response=await fetch('/api/data/tempo-config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:configVersion,grid:[bounds,map,yard,names,groups]})});
   const result=await response.json();
   if(!response.ok)throw Error(result.error);
-  statusPairs=groups;yardNames=new Map(names);rules=bounds;yardLimits=yard;mapping=new Map(map.map(([c,...pair])=>[c,pair]));configVersion=result.revision;
+  statusPairs=groups;applyDestinations(names);rules=bounds;yardLimits=yard;mapping=new Map(map.map(([c,...pair])=>[c,pair]));configVersion=result.revision;
   tempoOptions.modal=loadOptions.modal='';delete adherenceFilters.modal;
   status.textContent=configMessage='Parâmetros salvos.';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
@@ -1496,7 +1542,7 @@ function tempoDocs(){
  return settingsHeading()+
  panel('Visão diária · Ciclo Planejado','Tempo Estimado de Ciclo por ID, em minutos.',
  '<p>O realizado soma T1, T2, T3 e T4 de cada ID completo. A fila crítica começa incluída. Os limites de T2 eliminam apenas as parcelas fora do intervalo. O recorte é independente da deduplicação de chegadas e dos limites de descarga do painel diário.</p><p>A comparação usa ciclos completos com planejamento positivo. Δ = realizado − planejado. Horas perdidas = soma dos excessos positivos por ID dividida por 60. Os gráficos por bloco usam medianas e o Pareto mostra a participação acumulada no total perdido.</p>')+
- panel('Descarga diária · T4','Limites e agrupamentos', '<p>O intervalo de referência do T4 vai de '+yardLimits[0]+' a '+yardLimits[1]+' min. O filtro permite incluir ou excluir outliers. O Excel indica quais viagens entram na média. Um início sem duração conta apenas para chegadas. O excesso soma apenas minutos acima da meta de '+min(dropGoal)+'.</p><p>O destino usa destino_realizado e, na ausência dele, destino_klaze. Arquivos antigos usam Destino_SMART. O quadrante considera as viagens válidas do dia e identifica o transportador pela coluna própria ou pelas letras iniciais do prefixo. A curva agrupa as horas por volume de chegadas nos últimos 30 dias até o dia escolhido, com pelo menos três horas por volume para a linha de médias.</p>')+
+ panel('Descarga diária · T4','Limites e agrupamentos', '<p>O intervalo de referência depende do código de destino. Sem cadastro, o padrão vai de '+yardLimits[0]+' a '+yardLimits[1]+' min. O filtro permite incluir ou excluir outliers. O Excel indica quais viagens entram na média. Um início sem duração conta apenas para chegadas. O excesso soma apenas minutos acima da meta de '+min(dropGoal)+'.</p><p>O destino usa destino_realizado e, na ausência dele, destino_klaze. Arquivos antigos usam Destino_SMART. O quadrante considera as viagens válidas do dia e identifica o transportador pela coluna própria ou pelas letras iniciais do prefixo. A curva agrupa as horas por volume de chegadas nos últimos 30 dias até o dia escolhido, com pelo menos três horas por volume para a linha de médias.</p>')+
  panel('Cálculo vigente do T2','Tempo de campo','<p>O T2 é a soma das etapas válidas da própria viagem. Os PDFs abaixo são históricos e descrevem fórmulas anteriores. Use esta página para conferir o cálculo atual.</p>')+
  panel('T2 · Comparação OLD e NEW','PDF  ·  1 página A4',
   '<p>Confira seis linhas do Excel e veja como a fila crítica e os divisores alteram a média das 31 viagens do exemplo.</p>',
@@ -1514,7 +1560,7 @@ function tempoDocs(){
  panel('Carregamento · Diário','Contagem por ID Klaze na data de referência.',
  '<p><b>Diário e Acumulado.</b> '+fillNote+' O T2 soma as parcelas preenchidas. Outlier avalia os tempos originais antes do preenchimento. Os demais relatórios de ciclo usam as durações registradas.</p><p>O total inclui todas as viagens do recorte. Integradas têm ID Maxtrack. Excluídas são integradas sem dados de campo, chegada ou duração válida. Chegadas com a mesma grua, prefixo e data e hora contam uma vez. Para desempatar, usamos a correspondência da máquina na origem e a data de contratação. As repetições entram nas exclusões. O Top 5 usa o bloco mais frequente das viagens da grua e indica empates. Na agenda, só atribuímos blocos compatíveis com a Grua Carregada. Havendo divergência, mostramos o bloco predominante apenas com maioria absoluta. Sem maioria, o bloco fica a confirmar. A agenda usa horários reais. Quando falta um extremo ou o intervalo é inválido, a duração positiva permite estimar o extremo ausente, identificado na faixa. A mesorregião vem de meso e seu ranking soma apenas os minutos excedentes de cada viagem, divididos por 60. As duas aderências dividem integradas e válidas pelo total, respectivamente. O painel exibe a parte inteira dos percentuais. Os cortes de meta e 90 minutos usam os totais individuais válidos.</p>')+
  panel('Descarga · Diário','T4 · Tempo de Pátio Maxtrack',
- '<p>A duração vem de Tempo Decorrido. Início de T4 define a hora dos gráficos e fim de T4 define a Data Fim da Viagem. Cada ID com duração conta uma vez na média, inclusive sem destino. O destino usa destino_realizado ou, se vazio, destino_klaze. O mapa conta inícios de T4 por destino. O comboio considera viagens com destino, início e duração no recorte, incluindo a própria viagem e chegadas simultâneas no intervalo de 45 minutos. Viagens sem destino ficam fora do comboio.</p>')+
+ '<p>A duração vem de Tempo Decorrido. Início de T4 define a hora dos gráficos e fim de T4 define a Data Fim da Viagem. Cada ID com duração conta uma vez na média. A ausência de destino é um outlier, assim como tempos fora da faixa do código. O destino usa destino_realizado ou, se vazio, destino_klaze. O mapa conta inícios de T4 por destino. O comboio considera viagens com destino, início e duração no recorte, incluindo a própria viagem e chegadas simultâneas no intervalo de 45 minutos. Viagens sem destino ficam fora do comboio.</p>')+
  panel('Como conferir o T2','Ajuste os limites em Parâmetros.',
  '<p><b>Modelo 1</b> soma as parcelas válidas por viagem e tira a média dos totais.</p><p><b>Modelo 2</b> calcula a média dos totais individuais em cada dia e depois a média dos dias com dados. Com um único dia, os dois modelos coincidem. Se houver 23 min de carga e 10 min de amarração, o T2 dessa viagem será 33 min, mesmo que nenhuma outra viagem tenha amarração. A média do ciclo usa viagens completas com T2 válido.</p><p>Valores fora dos limites são descartados isoladamente. Os extremos são aceitos. Um traço indica dado ausente.</p>');
 }
@@ -1715,10 +1761,13 @@ function scheduleReport(dailyOnly=false){
  const availableDays=[...new Set(scheduleRows.map(r=>r[0]))].sort();
  const selectedDay=availableDays.includes(scheduleFilters.day)?scheduleFilters.day:availableDays.at(-1);
  const dateControls=dailyOnly?select('agenda-day','Dia',selectedDay,availableDays.map(day=>[day,dateBr(day)])):dateInput('from','De')+dateInput('to','Até');
+ const agendaOptions=related(data.filter(({r})=>dailyOnly?r[0]===selectedDay:(!scheduleFilters.from||r[0]>=scheduleFilters.from)&&(!scheduleFilters.to||r[0]<=scheduleFilters.to)),scheduleFilters,{
+  crane:x=>x.r[1],truck:x=>x.r[3],person:x=>x.r[4],timing:x=>x.r[5],vehicle:x=>x.r[7],load:x=>x.r[20],status:x=>x.status
+ });
  const controls='<div class="filters">'+dateControls+
   [[1,'Grua','crane'],[3,'Prefixo','truck'],[4,'Indicado por','person'],[5,'Momento da indicação','timing'],[7,'Situação do veículo','vehicle'],[20,'Resultado da carga','load']].map(([i,label,key])=>
-   select('agenda-'+key,label,scheduleFilters[key]??'',opts(scheduleRows.map(r=>r[i])))).join('')+
-  select('agenda-status','Chegada',scheduleFilters.status??'',opts(data.map(x=>x.status)))+'</div>';
+   select('agenda-'+key,label,scheduleFilters[key]??'',opts(agendaOptions[key]))).join('')+
+  select('agenda-status','Chegada',scheduleFilters.status??'',opts(agendaOptions.status))+'</div>';
  const scoped=data.filter(({r,status})=>(dailyOnly?r[0]===selectedDay:(!scheduleFilters.from||r[0]>=scheduleFilters.from)&&(!scheduleFilters.to||r[0]<=scheduleFilters.to))&&
   (!scheduleFilters.status||status===scheduleFilters.status)&&[[1,'crane'],[3,'truck'],[4,'person'],[5,'timing'],[7,'vehicle'],[20,'load']]
    .every(([i,k])=>!scheduleFilters[k]||r[i]===scheduleFilters[k]));
@@ -1795,9 +1844,10 @@ function scheduleReport(dailyOnly=false){
  const multiArrival=`<details class="schedule-multi" ${scheduleTableFilters.open?'open':''}><summary>Chegada · ${selectedStatuses.length?f(selectedStatuses.length,0)+' selecionadas':'Todas'}</summary>
   <div>${optionsArrival.map(([value,label])=>`<label><input type="checkbox" data-change="agenda-table-status" value="${value}" ${selectedStatuses.includes(value)?'checked':''}> ${label}</label>`).join('')}
   <button type="button" data-schedule-clear-status>Limpar seleção</button></div></details>`;
+ const tableOptions=related(scoped.filter(x=>(!selectedStatuses.length||selectedStatuses.includes(tableStatus(x)))&&(!scheduleTableFilters.source||(scheduleTableFilters.source==='present')===Number.isFinite(x.r[19]))),scheduleTableFilters,Object.fromEntries(tableDims.map(([i,,key])=>[key,x=>x.r[i]])));
  const tableControls='<div class="filters">'+multiArrival+
   tableDims.map(([i,label,key])=>select('agenda-table-'+key,label,scheduleTableFilters[key]??'',
-   opts([...scoped.map(x=>x.r[i]),scheduleTableFilters[key]]))).join('')+
+   opts(tableOptions[key]))).join('')+
   select('agenda-table-source','Desvio na fonte',scheduleTableFilters.source??'',[['','Todos'],['present','Com desvio'],['missing','Sem desvio informado']])+'</div>';
  const sourceDeviation=x=>x.r[19]??-Infinity;
  const sourceOrder=(a,b)=>sourceDeviation(b)-sourceDeviation(a)||b.r[0].localeCompare(a.r[0])||
@@ -2045,10 +2095,11 @@ function adherenceReport(dailyOnly=false){
  });
  const defs=[[2,'Talhão','talhao'],[3,'Prefixo','prefixo'],[4,'Grua Carregada','grua']];
  if(wide)defs.push([10,'Modal','modal'],[9,'Tipo','tipo']);
+ const choices=related(rows.filter(r=>(!adherenceFilters.inicio||r[0]>=adherenceFilters.inicio)&&(!adherenceFilters.fim||r[0]<=adherenceFilters.fim)&&(!adherenceFilters.id||idKey(r[1]).includes(idKey(adherenceFilters.id)))),adherenceFilters,Object.fromEntries(defs.map(([i,,k])=>[k,r=>r[i]])));
  const input=(key,label,type)=>`<label>${label}<input type="${type}" data-change="aderencia-${key}" value="${text(adherenceFilters[key])}"></label>`;
  const controls=(wide&&!quality&&!max.length?note(adherenceCode&&!adherenceFeedback?'Carregando log Maxtrack…':'Sem log MAX carregado. Verifique a coleção em Importação → 02 · Maxtrack. A integração é determinada pelo ID Maxtrack.'):'')+'<div class="filters">'+input('inicio','Início','date')+input('fim','Fim','date')+input('id','ID viagem','search')+
   defs.map(([i,label,key])=>{
-   const options=[...new Set([...rows.map(r=>r[i]),adherenceFilters[key]].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+   const options=choices[key];
    return select('aderencia-'+key,label,adherenceFilters[key]??'',[['','Todos'],...options.map(v=>[v,v])]);
   }).join('')+'<button type="button" data-adherence-clear>Limpar filtros</button></div>';
  const scoped=rows.filter(r=>(!adherenceFilters.inicio||r[0]>=adherenceFilters.inicio)&&(!adherenceFilters.fim||r[0]<=adherenceFilters.fim)&&
@@ -2157,8 +2208,8 @@ function truckReport(rows,operatorFor){
   ...columnsOf.tempo.map((_,i)=>r[i]),key,operatorFor(r[3]),clip(start),clip(end),start!==null
  ]):null).map(t=>({...t,operator:operatorFor(t.prefix)}));
  const operators=[...new Set(available.map(t=>t.operator))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ if(!operators.includes(truckOperator))truckOperator='';
  const trucks=truckOperator?available.filter(t=>t.operator===truckOperator):available;
- if(truckOperator&&!operators.includes(truckOperator))operators.push(truckOperator);
  if(baseAudit){
   baseParams({Dia:day,Operador:truckOperator,'Minutos por dia':1440});
   baseSheet('Intervalos no recorte',[...columnsOf.tempo,'Prefixo normalizado','Operador','Início recortado','Fim recortado','Intervalo válido'],
@@ -2191,13 +2242,15 @@ const yardDestination=r=>{
 };
 const missingYard=r=>yardDestination(r)==='Sem destino';
 const hasT4=r=>r[29]||r[30]||Number.isFinite(r[31]);
-const yardValid=r=>!missingYard(r)&&Number.isFinite(r[31])&&r[31]>=yardLimits[0]&&r[31]<=yardLimits[1];
+function yardValid(r){
+ const [lo,hi]=rangeFor(r[37]);
+ return !missingYard(r)&&Number.isFinite(r[31])&&r[31]>=lo&&r[31]<=hi;
+}
 function yardNote(day,site,include,count,used,missing){
- const [lo,hi]=yardLimits;
  const label=dateModels.find(([key])=>key===dateModel)[1];
  return panel('NOTA · Parâmetros e cálculos',dateBr(day)+' · '+label+' · '+text(site||'Todos os destinos')+' · '+(include?'Outliers incluídos':'Outliers excluídos'),
   `<div class="load-note">
-   <p><b>Tempo de descarga.</b> Usamos o tempo decorrido do T4 no Maxtrack. A faixa de referência vai de ${lo} a ${hi} min, incluindo os dois limites. O card conta uma vez cada viagem fora da faixa ou sem destino. Ao excluir outliers, as viagens sem destino também saem das chegadas.</p>
+   <p><b>Tempo de descarga.</b> Usamos o tempo decorrido do T4 no Maxtrack. Faixa de referência · ${rangeLabel(site)}. Os limites são inclusivos. O card conta uma vez cada viagem fora da faixa ou sem destino. Ao excluir outliers, as viagens sem destino também saem das chegadas.</p>
    <p><b>Base do dia.</b> ${used} viagens na média · ${count} outliers ${include?'incluídos':'excluídos'} · ${missing} sem duração. O T4 médio é a soma dos tempos considerados dividida pelo número de viagens consideradas. Registros sem duração e com início entram apenas nas contagens de chegada.</p>
    <p><b>Meta de ${min(dropGoal)}.</b> O percentual dentro da meta divide as viagens com T4 menor ou igual à meta pelas viagens consideradas. Os cartões acima da meta e acima de 90 min usam limites estritos. Horas perdidas = soma dos excessos positivos em minutos ÷ 60. O Top 5 ordena as viagens pelo excesso e mostra o início e o fim registrados no T4.</p>
    <p><b>Chegadas.</b> A hora é a do início do T4. O mapa conta chegadas por destino. O pico conta veículos distintos por origem e hora, usando o ID se faltar identificação. O destino prioriza destino_realizado, seguido de destino_klaze. Bases anteriores usam Destino_SMART. O efeito comboio agrupa chegadas no mesmo destino nos 45 minutos anteriores, incluindo as simultâneas.</p>
@@ -2210,7 +2263,7 @@ function showYardHour(stamp){
  const c=yardAudit.get(stamp);
  if(!c)return;
  const title='T4 · '+dateBr(stamp.slice(0,10))+' · '+stamp.slice(11)+'h · '+text(yardOrigin(c.rs[0]));
- openDetail('Viagens da hora',panel(title,c.n+' viagens · Soma '+min(sum(c.rs,31))+' · Média '+min(c.v)+' · Faixa '+yardLimits.join(' a ')+' min',
+ openDetail('Viagens da hora',panel(title,c.n+' viagens · Soma '+min(sum(c.rs,31))+' · Média '+min(c.v)+' · Faixa '+rangeLabel(c.rs[0][37]),
   table(['Prefixo','ID Klaze','Início T4','Fim T4','T4 (min)','Situação'],c.rs.map(r=>[text(r[6]||r[5]||'—'),text(r[1]),r[29].slice(11),r[30]?iso(r[30].slice(0,10))+' '+r[30].slice(11):'—',f(r[31],2),yardValid(r)?'Dentro da faixa':'Outlier incluído']))));
 }
 function yardInsights(valid,rows,day,site,accept,include){
@@ -2288,7 +2341,7 @@ function yardInsights(valid,rows,day,site,accept,include){
  }
  const sat=panel('Curva de saturação do pátio',iso(start)+' a '+iso(day)+' · Cada ponto é uma média horária.'+(exportingReport?'':' Clique para conferir as viagens.'),
   (origins.length?'<div class="filters">'+select('tempo-operation-sat','Origem',origin,origins.map(o=>[o,o]))+'</div>':'')+
-  note((include?'Outliers incluídos':'Outliers excluídos')+' · '+yardLimits.join(' a ')+' min · '+filtered.length+' de '+scope.length+' viagens'+(cells.length?' · Maior T4 individual '+min(Math.max(...cells.map(c=>c.hi))):''))+
+  note((include?'Outliers incluídos':'Outliers excluídos')+' · '+rangeLabel(site)+' · '+filtered.length+' de '+scope.length+' viagens'+(cells.length?' · Maior T4 individual '+min(Math.max(...cells.map(c=>c.hi))):''))+
   draw(cells,true)+legend([['#4389ac','Hora observada'],['#174b65','Média com 3 ou mais horas por volume'],['#b83e32','Meta '+min(dropGoal)]])+
   (cells.length?note(cross?'Primeiro volume observado acima da meta na curva de médias de '+text(origin)+' — '+cross.n+' chegadas/h · '+min(cross.v)+'.':line.length?'Nenhuma média da curva superou a meta.':'Amostra insuficiente para traçar a média por volume.'):''));
  const quad=panel('Quadrante por transportador',iso(day)+' · O tamanho da bolha representa as horas acima da meta.',
@@ -2299,9 +2352,11 @@ function yardInsights(valid,rows,day,site,accept,include){
    '<strong title="'+text(id)+'">'+text(pf)+'</strong>',text(o),start?iso(start.slice(0,10))+' '+start.slice(11,16):'—',end?iso(end.slice(0,10))+' '+end.slice(11,16):'—',min(v),'+'+min(loss),'<div class="yard-track"><i style="background:#b83e32;width:'+100*loss/offenders[0][4]+'%"></i></div>'
   ])):note('Nenhuma viagem válida acima da meta.'));
 }
-function yardModal(key,value){
- const names=[...new Set(['Longa',...[...mapping.values()].map(r=>r[1]).filter(Boolean)])];
- return select(key,'Modal',value||'',[['','Todos'],...names.map(v=>[v,v])]);
+function yardChoices(rows,q,key='dimension'){
+ return related(rows,q,{modal:r=>TempoCiclo.classify(r,mapping)[1],[key]:yardDestination});
+}
+function yardModal(key,value,values){
+ return select(key,'Modal',value||'',asOptions(values));
 }
 function yardScatter(timed,filters){
  const destination=yardDestination;
@@ -2346,15 +2401,14 @@ function dailyYard(header){
  const selected=tempoDayFilters.descarga.day;
  const day=days.includes(selected)?selected:days.at(-1);
  const destination=yardDestination;
- const modal=tempoDayFilters.descarga.modal;
+ const filters=tempoDayFilters.descarga,include=filters.outliers==='incluir';
+ const choices=yardChoices(rows.filter(r=>r[0]===day&&(include||!missingYard(r))),filters);
+ const modal=filters.modal,site=filters.dimension||'',sites=choices.dimension;
  const scoped=rows.filter(r=>TempoCiclo.matches(r,mapping,{modal}));
  const daily=scoped.filter(r=>r[0]===day);
- const include=tempoDayFilters.descarga.outliers==='incluir';
- const sites=[...new Set(daily.filter(r=>include||!missingYard(r)).map(destination))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const site=sites.includes(tempoDayFilters.descarga.dimension)?tempoDayFilters.descarga.dimension:'';
  const accept=r=>include?Number.isFinite(r[31]):yardValid(r);
  const controls='<div class="filters">'+select('tempo-operation-day','Dia',day,days.map(d=>[d,dateBr(d)]))+
-  yardModal('tempo-operation-modal',modal)+select('tempo-operation-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']])+
+  yardModal('tempo-operation-modal',modal,choices.modal)+select('tempo-operation-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']])+
   (sites.length?select('tempo-operation-dimension','Destino',site,[['','Todos'],...sites.map(n=>[n,n])]):'')+'</div>';
  const list=daily.filter(r=>!site||destination(r)===site).sort((a,b)=>(a[29]||'Z').localeCompare(b[29]||'Z'));
  const origin=yardOrigin;
@@ -2363,7 +2417,7 @@ function dailyYard(header){
  const outlierCount=list.filter(r=>missingYard(r)||Number.isFinite(r[31])&&!yardValid(r)).length;
  const within=valid.filter(r=>r[31]<=dropGoal).length;
  const over=valid.filter(r=>r[31]>dropGoal);
- const cards=kpis([['Tempo med. descarga',min(mean(series(valid,31)))],['Nº de registros',f(valid.length,0),'Considerados'],['Nº registros outliers',f(outlierCount,0),(include?'Incluídos':'Excluídos')+' · Fora de '+yardLimits.join(' a ')+' min ou sem destino'],
+ const cards=kpis([['Tempo med. descarga',min(mean(series(valid,31)))],['Nº de registros',f(valid.length,0),'Considerados'],['Nº registros outliers',f(outlierCount,0),(include?'Incluídos':'Excluídos')+' · Fora da faixa ou sem destino'],
   ['Viagens dentro da meta',valid.length?f(100*within/valid.length)+'%':'—',within+' de '+valid.length],['Nº de registros > meta',f(over.length,0)],['Viagens acima de 90 min',f(valid.filter(r=>r[31]>90).length,0)],['Horas perdidas',f(over.reduce((s,r)=>s+r[31]-dropGoal,0)/60)+' h']]);
  const timed=valid.filter(r=>r[29]);
  const withHour=group(timed,r=>Number(r[29].slice(11,13)));
@@ -2387,7 +2441,8 @@ function dailyYard(header){
  const ranking=panel('Tempo de descarga por destino','Ordem decrescente de horas acima da meta.',
   table(['Destino','Viagens','T4 médio','Acima da meta','Horas perdidas'],ranks.map(([name,n,avg,above,loss])=>[text(name),n,min(avg),above,f(loss,2)+' h'])));
  if(baseAudit){
-  baseParams({Dia:day,Modal:modal||'Todos',Destino:site||'Todos','Meta descarga min':dropGoal,'T4 mínimo':yardLimits[0],'T4 máximo':yardLimits[1],'Outliers T4':outlierCount,'Incluir outliers T4':include});
+  exportRanges(list);
+  baseParams({Dia:day,Modal:modal||'Todos',Destino:site||'Todos','Meta descarga min':dropGoal,'Limites T4':rangeLabel(site),'Outliers T4':outlierCount,'Incluir outliers T4':include});
   baseSheet('Descarga T4',['ID Klaze','Prefixo','Início T4','Fim T4','Minutos T4','Destino','Origem','Bloco','Placa','Transportador','Situação T4','Entra na média'],detail);
  }
  const bars=timed.length?combo(hours.map(hour),bins.map(rs=>[mean(series(rs,31))]),bins.map(rs=>rs.length),['Tempo de pátio'],dropGoal,false,false,true):note('Sem início e duração de T4 para distribuir por hora.');
@@ -2406,7 +2461,7 @@ function dailyYard(header){
  const destinations=panel('Tempo médio de descarga por destino','T4 médio em minutos · meta de '+min(dropGoal),ordered.length?'<div class="yard-bars yard-compact">'+ordered.map(([name,n,avg])=>
   '<div class="'+(avg>dropGoal?'over-goal':'')+'"><div><div><strong title="'+text(name)+'">'+text(yardName(name))+'</strong> <small>('+f(n,0)+(n===1?' registro':' registros')+')</small></div><span>'+min(avg)+'</span></div><div class="yard-track"><i style="width:'+Math.max(0,avg/maxTime*100)+'%"></i></div></div>').join('')+'</div>':note('Sem duração válida.'));
  const dots=yardScatter(timed,tempoDayFilters.descarga);
- return header+controls+note((include?'Incluindo outliers':'Excluindo outliers')+' · Faixa T4 de '+yardLimits.join(' a ')+' min · Meta '+min(dropGoal)+(configVersion==null?'':' · Revisão '+configVersion))+highlight+cards+
+ return header+controls+note((include?'Incluindo outliers':'Excluindo outliers')+' · T4 · '+rangeLabel(site)+' · Meta '+min(dropGoal)+(configVersion==null?'':' · Revisão '+configVersion))+highlight+cards+
   '<div class="yard-pair">'+destinations+panel('Tempo médio de descarga por hora','T4 · '+dateBr(day)+' · '+timed.length+' viagens com início e duração'+(valid.length>timed.length?' · '+(valid.length-timed.length)+' sem hora de início':'')+(list.length>numeric.length?' · '+(list.length-numeric.length)+' sem duração':''),
     bars)+'</div>'+(sites.length?heat:note('Importe uma base com destino para separar as chegadas por destino.'))+
     stageInsights(valid,true)+dots+yardInsights(valid,scoped,day,site,accept,include)+(sites.length?ranking:'')+
@@ -2508,16 +2563,15 @@ function yardOutliers(header){
  if(remoteConfig&&configVersion===null)return header+note(configMessage);
  const q=yardAuditFilter,source=datedTempo().filter(hasT4);
  const days=[...new Set(source.map(r=>r[0]))].sort(),from=q.from||days[0]||'',to=q.to||days.at(-1)||'';
- const sites=[...new Set(source.map(yardDestination))].sort();
- if(!sites.includes(q.site))q.site='';
+ const choices=yardChoices(source.filter(r=>r[0]>=from&&r[0]<=to),q,'site'),sites=choices.site;
  const views=[['only','Apenas outliers'],['none','Sem outlier'],['all','Todos os dados']];
  const causes=[['','Todos'],['missing','Sem destino'],['low','Abaixo do mínimo'],['high','Acima do máximo'],['noTime','Sem duração']];
  const controls='<div class="filters">'+select('yo-view','Exibir',q.view,views)+
  '<label>De<input type="date" data-change="yo-from" value="'+text(from)+'"></label><label>Até<input type="date" data-change="yo-to" value="'+text(to)+'"></label>'+
- select('yo-site','Destino',q.site,[['','Todos'],...sites.map(n=>[n,yardName(n)])])+yardModal('yo-modal',q.modal)+
+ select('yo-site','Destino',q.site,[['','Todos'],...sites.map(n=>[n,yardName(n)])])+yardModal('yo-modal',q.modal,choices.modal)+
  select('yo-cause','Motivo',q.cause||'',causes)+'<button data-yo-clear>Todo o período</button></div>';
- const [lo,hi]=yardLimits;
  const all=source.filter(r=>r[0]>=from&&r[0]<=to&&(!q.site||yardDestination(r)===q.site)&&TempoCiclo.matches(r,mapping,{modal:q.modal})).map(r=>{
+  const [lo,hi]=rangeFor(r[37]);
   const total=r[31],noTime=!Number.isFinite(total),missing=missingYard(r),low=!noTime&&total<lo,high=!noTime&&total>hi;
   const reasons={missing,low,high,noTime};
   return {r,total,arrival:r[29],reasons,flags:missing||low||high?[1]:[],site:yardDestination(r)};
@@ -2525,16 +2579,16 @@ function yardOutliers(header){
  const rows=all.filter(x=>(!q.cause||x.reasons[q.cause])&&(q.view==='all'||(q.view==='none'?yardValid(x.r):x.flags.length)))
   .sort((a,b)=>b.flags.length-a.flags.length||(b.total??-Infinity)-(a.total??-Infinity));
  const flagged=all.filter(x=>x.flags.length),count=n=>f(n,0);
- const prefix=header+controls+note('T4 de '+lo+' a '+hi+' min, inclusive. Falta de destino ou tempo fora da faixa caracteriza outlier. Cada viagem conta uma vez, mesmo com dois motivos. Sem duração, a viagem fica fora das médias.')+
+ const prefix=header+controls+note('T4 · '+rangeLabel(q.site)+'. Limites inclusivos. Falta de destino ou tempo fora da faixa caracteriza outlier. Cada viagem conta uma vez, mesmo com dois motivos. Sem duração, a viagem fica fora das médias.')+
  kpis([['Viagens no período',count(all.length)],['Com outlier',count(flagged.length),all.length?f(100*flagged.length/all.length)+'% do período':'—'],['Sem destino',count(all.filter(x=>x.reasons.missing).length)],['Sem duração',count(all.filter(x=>x.reasons.noTime).length)],['T4 válido',count(all.filter(x=>yardValid(x.r)).length)],['Viagens exibidas',count(rows.length)]]);
  if(!rows.length)return prefix+note(from>to?'A data inicial deve vir antes da final.':'Sem registros para esta seleção.');
  const headers=['Dia','Destino','Código','Prefixo','Placa','Transportador','Início T4','Fim T4','T4 (min)','Situação','Motivo','ID Klaze','ID Maxtrack'];
  const line=x=>[x.r[0],yardName(x.site),x.site,x.r[6]||x.r[5],x.r[39],carrierCode(x.r),x.r[29],x.r[30],x.total,x.flags.length?'Outlier':x.reasons.noTime?'Sem duração':'Válido',causes.filter(([k])=>x.reasons[k]).map(a=>a[1]).join(' · '),x.r[1],x.r[2]];
- baseParams({De:from,Até:to,Exibir:views.find(a=>a[0]===q.view)[1],Destino:q.site||'Todos',Modal:q.modal||'Todos',Motivo:causes.find(a=>a[0]===(q.cause||''))[1],'T4 mínimo':lo,'T4 máximo':hi,'Limite visual (min)':axisLimit(5)});
+ baseParams({De:from,Até:to,Exibir:views.find(a=>a[0]===q.view)[1],Destino:q.site||'Todos',Modal:q.modal||'Todos',Motivo:causes.find(a=>a[0]===(q.cause||''))[1],'Limites T4':rangeLabel(q.site),'Limite visual (min)':axisLimit(5)});
  if(baseAudit)baseSheet('Auditoria T4',headers,rows.map(line));
  const summary=[...group(rows,x=>x.site)].map(([site,rs])=>{
   const bad=rs.filter(x=>x.flags.length),times=bad.map(x=>x.total).filter(Number.isFinite);
-  return [yardName(site),lo,hi,rs.length,rs.filter(x=>x.reasons.low).length,rs.filter(x=>x.reasons.high).length,rs.filter(x=>x.reasons.missing).length,bad.length,100*bad.length/rs.length,mean(times),times.reduce((m,n)=>m==null?n:Math.max(m,n),null)];
+  return [yardName(site),...rangeFor(site),rs.length,rs.filter(x=>x.reasons.low).length,rs.filter(x=>x.reasons.high).length,rs.filter(x=>x.reasons.missing).length,bad.length,100*bad.length/rs.length,mean(times),times.reduce((m,n)=>m==null?n:Math.max(m,n),null)];
  }).sort((a,b)=>b[7]-a[7]);
  const cols=['Destino','Mín.','Máx.','Viagens','Abaixo','Acima','Sem destino','Outliers','Fora (%)','Média fora','Máximo fora'];
  baseSheet('Impacto por destino',cols,summary);
@@ -2557,17 +2611,15 @@ function loadOutliers(header){
  const name=single?fieldNames[stage]:'T2',views=[['only','Apenas outliers'],['none','Sem outlier'],['all','Todos os dados']];
  if(stage===0)opt.critical='on';
  const records=datedTempo().filter(r=>TempoCiclo.matches(r,mapping,opt));
- const units=[...new Set(records.map(TempoCiclo.craneFor))].sort();
- if(!units.includes(q.unit))q.unit='';
  const dates=[...new Set(records.map(r=>r[0]).filter(Boolean))].sort();
  const from=q.from||dates[0]||'',to=q.to||dates.at(-1)||'';
+ const units=related(records.filter(r=>r[0]>=from&&r[0]<=to),q,{unit:TempoCiclo.craneFor}).unit;
  const controls='<div class="filters">'+select('ot-view','Exibir',q.view,views)+
  '<label>De<input type="date" data-change="ot-from" value="'+text(from)+'"></label><label>Até<input type="date" data-change="ot-to" value="'+text(to)+'"></label>'+
  select('ot-unit','Grua',q.unit,[['','Todas'],...units.map(u=>[u,u])])+
  select('ot-stage','Etapa',q.stage??'',[['','Tudo'],...fieldNames.map((n,i)=>[String(i),n])])+
  (single?'':select('rule-critical','Fila crítica',opt.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']]))+
- select('rule-type','Tipo',opt.type,[['','Todos'],['Campo','Campo'],['Pátio','Pátio']])+
- select('rule-modal','Modal',opt.modal,[['','Todos'],...[...new Set(['Longa',...[...mapping.values()].map(r=>r[1])])].map(v=>[v,v])])+
+ loadChoices({from,to,grua:q.unit})+
  '<button data-ot-clear>Todo o período</button></div>';
  const filtered=records.filter(r=>r[0]>=from&&r[0]<=to&&(!q.unit||TempoCiclo.craneFor(r)===q.unit));
  const review=fieldReview(TempoCiclo.expand(filtered,rules,mapping,opt));
@@ -2658,7 +2710,7 @@ function yardPeriod(rows,from,to,q,include,source){
  })),'field-arrivals yard-arrivals yard-mean'));
  const bySite=[...group(raw,yardDestination)].sort(([a],[b])=>yardName(a).localeCompare(yardName(b),'pt-BR'));
  const days=dayCount<=3660?Array.from({length:dayCount},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)):[...new Set(raw.map(r=>r[0]))].sort();
- const factory=key=>/^(MA01|OR01|PUMA|MONTE ALEGRE)$/i.test(key);
+ const factory=key=>/^(MA01|OR01|MA20|MA34|PUMA|MONTE ALEGRE|BALANÇA AEROPORTO|ESTRADA E)$/i.test(key);
  function trend(plant){
   const sites=bySite.filter(([k])=>k!=='Sem destino'&&factory(k)===plant);
   if(!sites.length)return '';
@@ -2670,30 +2722,25 @@ function yardPeriod(rows,from,to,q,include,source){
     return list?{n:list.length,v:mean(series(list,31))}:null;
    })};
   });
-  const title=plant?'Fábricas':'Pátios externos';
-  const w=Math.max(480,days.length*38+65),step=(w-58)/days.length;
-  const max=Math.max(20,Math.ceil(dropGoal/20)*20,...traces.map(t=>t.values.reduce((m,p)=>p?Math.max(m,Math.ceil(p.v/20)*20):m,0)));
+  const title=plant?'Fábricas / pátios de curta distância':'Pátios externos';
+  const w=Math.max(480,days.length*Math.max(42,traces.length*10+12)+65),step=(w-58)/days.length;
+  const max=Math.max(20,...traces.map(t=>t.values.reduce((m,p)=>p?Math.max(m,Math.ceil(p.v/20)*20):m,0)));
   const X=i=>44+(i+.5)*step,Y=v=>198-174*v/max;
   let svg='';
   for(let i=0;i<=4;i++){
    const v=max*i/4;
    svg+='<path d="M40 '+Y(v)+'H'+(w-10)+'" stroke="#dfe8e3"/><text x="19" y="'+(Y(v)+4)+'">'+v+'</text>';
   }
-  svg+='<path d="M40 '+Y(dropGoal)+'H'+(w-10)+'" stroke="#bf4038" stroke-dasharray="5 4"/>';
   days.forEach((d,i)=>{svg+='<text x="'+X(i)+'" y="219">'+dateBr(d).slice(0,5)+'</text>'});
-  for(const t of traces){
-   let path='',points='';
-   t.values.forEach((p,i)=>{
-    if(!p)return;
-    const x=X(i),y=Y(Math.max(0,p.v)),prev=t.values[i-1];
-    path+=(prev&&Date.parse(days[i])-Date.parse(days[i-1])===86400000?'L':'M')+x+' '+y;
-    points+='<circle cx="'+x+'" cy="'+y+'" r="4" stroke="white" fill="'+t.color+'"><title>'+text(t.name)+' · '+dateBr(days[i])+' · '+Math.round(p.v)+' min · '+p.n+' viagens</title></circle>';
-   });
-   svg+='<path d="'+path+'" stroke="'+t.color+'" stroke-width="2.3" fill="none"/>'+points;
-  }
-  baseSheet('T4 diário · '+title,['Dia',...traces.map(t=>t.name)],days.map((d,i)=>[d,...traces.map(t=>t.values[i]?.v??null)]));
-  return panel('Tempo diário por origem · '+title,'T4 médio em minutos por local de descarga. Passe o cursor nos pontos para ver o volume.',
-   legend([...traces.map(t=>[t.color,text(t.name)]),['#bf4038','Meta '+Math.round(dropGoal)+' min']])+
+  const slot=Math.min(24,step*.82/traces.length);
+  traces.forEach((t,j)=>t.values.forEach((p,i)=>{
+   if(!p)return;
+   const x=X(i)+(j-traces.length/2)*slot,y=Y(Math.max(0,p.v));
+   svg+='<rect x="'+(x+1)+'" y="'+y+'" width="'+(slot-2)+'" height="'+(198-y)+'" rx="1.5" fill="'+t.color+'"><title>'+text(t.name)+' · '+dateBr(days[i])+' · '+f(p.v,2)+' min · '+p.n+' viagens</title></rect>';
+  }));
+  baseSheet('T4 diário · '+(plant?'Fábricas e curta':title),['Dia',...traces.map(t=>t.name)],days.map((d,i)=>[d,...traces.map(t=>t.values[i]?.v??null)]));
+  return panel('Tempo diário por origem · '+title,'T4 médio em minutos por local de descarga. Passe o cursor nas barras para ver o tempo e o volume.',
+   legend(traces.map(t=>[t.color,text(t.name)]))+
    '<div class="plot-scroll"><svg role="img" aria-label="T4 diário · '+title+'" viewBox="0 0 '+w+' 230" style="min-width:'+w+'px;width:100%;height:230px;font:11px system-ui;text-anchor:middle;fill:#364e44">'+svg+'</svg></div>');
  }
  const both=[trend(true),trend(false)].filter(Boolean);
@@ -2720,13 +2767,14 @@ function accumulated(route,events,header){
    rows.push({id:r[1],day:r[0],unit:yardDestination(r),origin:r[38]||r[8]||'Sem origem',time:r[31],hour:r[29]?.slice(11,13),raw:r});
   }
  }
- const names=[...new Set(rows.map(r=>r.unit))].sort();
  const display=v=>loading?v:yardName(v);
- if(!names.includes(q.dimension))q.dimension='';
  const dates=[...new Set(loading?rows.map(r=>r.day):yardSource.map(r=>r[0]))].sort();
  const from=q.from||dates[0]||'',to=q.to||dates.at(-1)||'';
- const controls=(loading?tempoModels():'')+'<div class="filters">'+
- (loading?'':yardModal('acc-modal',q.modal)+select('acc-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']]))+
+ const inRange=rows.filter(x=>x.day>=from&&x.day<=to);
+ const choices=loading?related(inRange,q,{dimension:x=>x.unit}):yardChoices(inRange.map(x=>x.raw),q);
+ const names=choices.dimension;
+ const controls=(loading?tempoModels({from,to,grua:q.dimension}):'')+'<div class="filters">'+
+ (loading?'':yardModal('acc-modal',q.modal,choices.modal)+select('acc-outliers','Outliers T4',include?'incluir':'excluir',[['excluir','Excluir outliers'],['incluir','Incluir outliers']]))+
  '<label>De<input type="date" data-change="acc-from" value="'+text(from)+'"></label><label>Até<input type="date" data-change="acc-to" value="'+text(to)+'"></label>'+
  select('acc-dimension',unit,q.dimension,[['','Todos'],...names.map(n=>[n,display(n)])])+'<button data-acc-clear>Todo o período</button></div>';
  rows=rows.filter(r=>(loading||TempoCiclo.matches(r.raw,mapping,{modal:q.modal}))&&r.day>=from&&r.day<=to&&(!q.dimension||r.unit===q.dimension));
@@ -2771,7 +2819,7 @@ function accumulated(route,events,header){
   return panel(title,'P90 indica o tempo abaixo do qual ficam 90% das viagens.',table(cols,items.map(([k,s])=>[loading&&first==='Grua'&&!exportingReport?`<button class="field-agenda-link" data-hours="${text(k)}" data-from="${text(from)}" data-to="${text(to)}">${text(k)}</button>`:text(format(k)),f(s.n,0),f(s.avg,2),f(s.p90,2),pct(s.ok),f(s.loss,2)])));
  }
  baseParams({Modal:(loading?activeOptions().modal:q.modal)||'Todos','Período':from+' a '+to,'Média':method,'Meta (min)':target,[unit]:q.dimension||'Todos'});
- if(!loading)baseParams({'Incluir outliers T4':include,'T4 mínimo':yardLimits[0],'T4 máximo':yardLimits[1]});
+ if(!loading&&baseAudit){exportRanges(rows.map(x=>x.raw));baseParams({'Incluir outliers T4':include,'Limites T4':rangeLabel(q.dimension)});}
  if(baseAudit)baseSheet('Viagens do acumulado',['Dia','ID Klaze',unit,'Origem','Hora de início','Minutos','Excesso min',...(loading?[...fieldNames,'T2 antes do preenchimento','Amarração original','Preenchida pela média']:[])],rows.map(r=>[r.day,r.id,r.unit,r.origin,r.hour,r.time,Math.max(0,r.time-target),...(loading?[...r.values,r.observed,r.raw[25],r.filled]:[])]));
  const byHour=sets(r=>r.hour||'Sem hora');
  const observed=loading?stats(rows.map(r=>({...r,time:r.observed}))).avg:null;
@@ -2861,7 +2909,8 @@ function tempoOperationalDay(rows,route){
  }
  const dimension=isLoad?5:22;
  const values=[...new Set(isLoad?[...candidates.values()].map(r=>r.crane):adapted.map(r=>r[dimension]))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const options=[['','Todos'],...[...new Set([...values,...(filters.dimension?[filters.dimension]:[])])].map(v=>[v,v])];
+ if(!values.includes(filters.dimension))filters.dimension='';
+ const options=asOptions(values);
  const arrivals=loading?uniqueFieldArrivals(adapted,candidates):adapted;
  const tokens=loading?idTokens(filters.search):[];
  const dayRecords=new Map(contracts.filter(r=>r[0]===day).map(r=>[r[1],r]));
@@ -2929,7 +2978,7 @@ function tempoOperationalDay(rows,route){
   ['Chegaram sem fila',chosen.length?f(100*free/chosen.length)+'%':'—',free+' de '+chosen.length+' válidos'],
   ['Nº registros &gt; meta',f(chosen.filter(r=>r[11]>goal).length,0),f(chosen.filter(r=>r[11]>90).length,0)+' registros &gt; 90 min · Meta '+min(goal)]
  ]:[['Total de registros',f(scoped.length,0)],['Total de registros excluídos',f(scoped.length-chosen.length,0),reasons.join(' · ')]];
- return header+(wideTempo()?tempoModels():'')+controls+trace+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading,previous,carry);
+ return header+(wideTempo()?tempoModels({from:day,to:day,grua:filters.dimension}):'')+controls+trace+fieldDay(chosen,day,[filters.dimension,(wideTempo()?tempoOptions.trim==='on':excludeOutliers)?'Outliers excluídos':'Outliers incluídos'],audit,wideTempo()&&tempoFilters.method==='model2',loading,previous,carry);
 }
 function baseTempoTrips(all,trips,summary,filters){
  baseParams(filters);
@@ -3028,8 +3077,9 @@ function distanceReport(){
  if(!wideTempo())return header+tempoImportPrompt();
  const rows=datedTempo(), filters=distanceFilters;
  const dimensions=[['meso','Mesorregião',r=>r[8]],['bloco','Bloco',r=>r[7]],['grua','Grua Carregada',TempoCiclo.craneFor],['destino','Destino',r=>r[37]],['prefixo','Prefixo',r=>r[6]||r[5]]];
+ const choices=related(rows.filter(r=>(!filters.inicio||r[0]>=filters.inicio)&&(!filters.fim||r[0]<=filters.fim)),filters,Object.fromEntries(dimensions.map(([k,,get])=>[k,get])));
  const controls='<div class="filters">'+['inicio','fim'].map((key,i)=>'<label>'+['De','Até'][i]+'<input type="date" data-change="km-'+key+'" value="'+text(filters[key]||'')+'"></label>').join('')+
-  dimensions.map(([key,label,get])=>select('km-'+key,label,filters[key]||'',[['','Todos'],...[...new Set([...rows.map(r=>get(r)),filters[key]].filter(Boolean))].sort().map(n=>[n,n])])).join('')+
+  dimensions.map(([key,label,get])=>select('km-'+key,label,filters[key]||'',asOptions(choices[key]))).join('')+
   '<button data-km-clear>Limpar filtros</button></div>';
  const scope=rows.filter(r=>(!filters.inicio||r[0]>=filters.inicio)&&(!filters.fim||r[0]<=filters.fim)&&dimensions.every(([key,,get])=>!filters[key]||get(r)===filters[key]));
  const valid=scope.filter(r=>[33,35].every(i=>Number.isFinite(r[i])&&r[i]>0));
@@ -3257,7 +3307,7 @@ function pfSave(){
   pf.cfg=cfg;pf.cache=null;pf.status='Configuração salva.';
  });
 }
-const pfList=(xs,k)=>[...new Set(xs.map(x=>x[k]))].sort();
+
 function pfSelect(k,label,options,v,all=true){
  return '<label>'+label+'<select data-pf="'+k+'">'+(all?'<option value="">Todos</option>':'')+options.map(o=>'<option '+(v===o?'selected':'')+' value="'+text(o)+'">'+text(o)+'</option>').join('')+'</select></label>';
 }
@@ -3403,8 +3453,9 @@ function pfReport(){
   pf.cache=Produtividade.daily(result.parts);pf.mapping=mapping;pf.range=range;
  }
  const dims={op:'Transportadora',modal:'Modal',k:'Frota'};
+ const choices=related(pf.cache,q,{op:d=>d.op,modal:d=>d.modal,k:d=>d.k});
  const controls='<div class="filters">'+['from','to'].map((k,i)=>'<label>'+(i?'Até':'Data da análise · De')+'<input type="date" data-pf="'+k+'" value="'+text(q[k]||'')+'"></label>').join('')+
- Object.entries(dims).map(([k,l])=>pfSelect(k,l,[...new Set([...(q[k]?[q[k]]:[]),...pfList(pf.cache,k)])],q[k])).join('')+'<button data-pf-reset>Limpar</button></div>';
+ Object.entries(dims).map(([k,l])=>pfSelect(k,l,choices[k],q[k])).join('')+'<button data-pf-reset>Limpar</button></div>';
  const days=pf.cache.filter(d=>Object.keys(dims).every(k=>!q[k]||q[k]===d[k]));
  const top=head+tabs+controls;
  if(!days.length)return top+note(q.from&&q.to&&q.from>q.to?'A data inicial deve vir antes da final.':'Sem viagens ou eventos para os filtros selecionados.')+'<a href="#tempo/importacao">Abrir importação</a>';
@@ -3485,15 +3536,16 @@ function tempoBody(){
  const all=TempoCiclo.trips(scopedRows,{},operatorFor);
  if(search)baseParams({'Busca por ID':search});
  const opts=values=>[['','Todos'],...[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>[v,v])];
+ const tripChoices=related(all.filter(t=>(!tempoFilters.from||t.day>=tempoFilters.from)&&(!tempoFilters.to||t.day<=tempoFilters.to)),tempoFilters,{grua:t=>t.grua,prefix:t=>t.prefix,operator:t=>t.operator});
  const knownFlags={outlier:['Sim','Não'],id:['Com ID','Sem ID'],queue:['Com Fila Crítica','Sem Fila Crítica']};
  const perColumn=(key,label)=>select('tempo-'+key,label,tempoFilters[key]??'',opts([...knownFlags[key],...tempoRows.map(r=>TempoCiclo.flag(r,TempoCiclo.columns[key]))]));
  const period=(key,label)=>`<label>${label}<input type="date" data-change="tempo-${key}" value="${text(tempoFilters[key])}"></label>`;
  const required=`<fieldset class="tempo-steps"><legend>Etapas faltantes (exigir presença)</legend>${TempoCiclo.steps.map(i=>`<label><input type="checkbox" data-change="tempo-step-${i}" ${tempoFilters.required.includes(i)?'checked':''}> T${i}</label>`).join('')}</fieldset>`;
- const controls=(wide?tempoModels():'')+`<div class="filters">${period('from','De')}${period('to','Até')}
+ const controls=(wide?tempoModels(tempoFilters):'')+`<div class="filters">${period('from','De')}${period('to','Até')}
   ${route==='viagem'?idInput('tempo-tripSearch',tempoFilters.tripSearch):''}
-  ${select('tempo-grua','Grua Carregada',tempoFilters.grua??'',opts([...all.map(t=>t.grua),...(tempoFilters.grua?[tempoFilters.grua]:[])]))}
-  ${select('tempo-prefix','Prefixo',tempoFilters.prefix??'',opts(all.map(t=>t.prefix)))}
-  ${select('tempo-operator','Operador',tempoFilters.operator??'',opts(all.map(t=>t.operator)))}
+  ${select('tempo-grua','Grua Carregada',tempoFilters.grua??'',opts(tripChoices.grua))}
+  ${select('tempo-prefix','Prefixo',tempoFilters.prefix??'',opts(tripChoices.prefix))}
+  ${select('tempo-operator','Operador',tempoFilters.operator??'',opts(tripChoices.operator))}
   ${wide?'':`  ${perColumn('outlier','Filtro Outlier')}${perColumn('id','Filtro ID')}${perColumn('queue','Filtro Fila Crítica')}
   ${select('tempo-method','Método de média',tempoFilters.method,[['trip','Média por viagem'],['process','Soma das médias por processo']])}
 `}  ${required}<button type="button" data-tempo-reset>Limpar filtros</button></div>`;
@@ -3926,9 +3978,10 @@ function weightReport(daily=false){
  const yesterday=shiftDay(today,-1);
  const day=weightFilters.dia||yesterday, from=daily?day:weightFilters.inicio||shiftDay(yesterday,-6), to=daily?day:weightFilters.fim||yesterday;
  const input=(label,key,value)=>`<label>${label} <input type="date" required data-change="peso-${key}" value="${value}"></label>`;
- const origins=[['','Todas'],['campo','Campo'],['patio','Pátio']];
- const controls=daily?dayInput('peso-dia',day)+select('peso-origem','Origem da carga',weightOrigin,origins):input('De','inicio',from)+input('Até','fim',to);
  const dayRows=weightRows.filter(r=>r.day>=from&&r.day<=to);
+ const origins=[['','Todas'],['campo','Campo'],['patio','Pátio']].filter(([k])=>!k||dayRows.some(r=>(r.grua?'campo':'patio')===k));
+ if(daily&&!origins.some(([k])=>k===weightOrigin))weightOrigin='';
+ const controls=daily?dayInput('peso-dia',day)+select('peso-origem','Origem da carga',weightOrigin,origins):input('De','inicio',from)+input('Até','fim',to);
  const originMatches=r=>!weightOrigin||(r.grua?'campo':'patio')===weightOrigin;
  const rows=daily?dayRows.filter(originMatches):dayRows;
  const historyFrom=shiftDay(day,-7);
@@ -4327,7 +4380,7 @@ main.addEventListener('change',e=>{
   if(tempoRoute()==='descarga')delete filters.scatter;
   filters[k.slice('tempo-operation-'.length)]=e.target.value;
   if(tempoRoute()==='descarga'&&k==='tempo-operation-outliers')readTempoConfig();
-  if(k==='tempo-operation-day'||k==='tempo-operation-modal'){filters.dimension='';delete filters.sat;}
+  if(k==='tempo-operation-day'||k==='tempo-operation-modal')delete filters.sat;
   if(k==='tempo-operation-dimension')delete filters.sat;
   render();main.querySelector('[data-change="'+k+'"]')?.focus();return;
  }

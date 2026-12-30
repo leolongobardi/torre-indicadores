@@ -206,6 +206,15 @@ test('D1 importa novos conteúdos com qualquer nome e protege o catálogo',async
  assert.deepEqual(await (await send('/tempo-config')).json(),{revision:3,grid});
  grid[3].push(['ma23','Duplicado']);
  assert.equal((await write(3)).status,400);
+ grid[3].pop();
+ grid[3][0].push(10,90);
+ grid.push([['Fila','Trabalhando']]);
+ assert.equal((await write(3)).status,200);
+ assert.deepEqual(await (await send('/tempo-config')).json(),{revision:4,grid});
+ for(const pair of [[95,90],[-1,5],[10,null],['10',30],[1]]){
+  grid[3][0]=['MA23','Castro',...pair];
+  assert.equal((await write(4)).status,400);
+ }
  sqlite.close();
 });
 
@@ -1181,7 +1190,15 @@ test('Status Carregamento · mesmo fundo, contagem e grua pela data do T2',()=>{
  const plain=s=>cells(s).replace(/title="[^"]+"/g,'').replace(/outline:2px solid #[a-f0-9]+;outline-offset:-2px;/g,'');
  assert.equal(plain(a),plain(b));
  assert.match(view('descarga',rows),/title="MA23">Pátio de Castro/);
- assert.match(view('parametros',rows),/Adicionar destino/);
+ const cargo=view('parametros',rows);
+ assert.match(cargo,/Carregamento T2/);
+ assert.doesNotMatch(cargo,/data-yard-code|data-crane=|data-status-from/);
+ const yard=view('parametros/descarga',rows);
+ assert.match(yard,/Adicionar destino/);
+ assert.match(yard,/data-yard-code[^]*MA23[^]*data-yard-bound/);
+ assert.doesNotMatch(yard,/data-crane=|data-status-from|data-limit /);
+ assert.match(view('parametros/gruas',rows),/data-crane="TE01"/);
+ assert.match(view('parametros/status',rows),/data-status-from/);
 });
 
 test('Distorções dão o mesmo peso a cada grua por coluna',()=>{
@@ -1453,4 +1470,85 @@ test('Descarga · acumulado por pátio, dias sem chegada, dispersão e auditoria
  assert.equal(run('outlier','none').s['Auditoria T4'].length,3);
  assert.equal(run('outlier','only','missing').s['Auditoria T4'].length,3);
  assert.equal(run('outlier','only','high').s['Auditoria T4'].length,2);
+});
+
+test('Descarga · limites por código, herança do padrão, gráficos e filtro por modal',()=>{
+ const day='2026-12-28',sites=['MA01','MA20','MA34','OR01','MA23','MA55',null];
+ const rows=sites.map((site,i)=>Object.assign(Array(44).fill(null),{0:day,1:'v'+i,2:'m'+i,3:day+'T01:00:00',4:i<4?'A':'B',6:'F'+i,29:day+'T05:00:00',30:day+'T06:00:00',31:60,37:site}));
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.checkY=(mode,modal='')=>{
+  applyDestinations(defaultDestinations.map(p=>p[0]==='MA01'?[...p,20,59]:p[0]==='MA23'?[...p,61,80]:p[0]==='MA20'?[...p,60,60]:p));
+  mapping.set('A',['Campo','Madeira']);mapping.set('B',['Campo','Curta']);
+  location.hash='#tempo/descarga/'+mode;
+  accFilters.descarga.modal=modal;
+  baseAudit={sheets:[],params:[],figures:[]};
+  return [tempoReport(),Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))]
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const run=c.window.checkY;
+ const daily=run('')[1]['Descarga T4'];
+ assert.deepEqual(Array.from(daily,r=>r.at(-1)),[false,true,true,true,false,true,false]);
+ const [html,acc]=run('acumulado');
+ assert.equal(acc['Viagens do acumulado'].length,4);
+ const charts=html.slice(html.indexOf('Tempo de descarga mensal'),html.indexOf('Tempo diário por origem'));
+ assert.doesNotMatch(charts,/>min<|>viagens<|>60<\/text><text[^>]+y="213"/);
+ assert.match(charts,/60 min · 4 viagens/);
+ const origins=html.slice(html.indexOf('Tempo diário por origem'),html.indexOf('Chegadas por hora e destino'));
+ assert.match(origins,/Fábricas [^]*Balança Aeroporto[^]*Estrada E[^]*Puma[^]*<rect [^]*Pátios externos[^]*Pátio de Pitanga/);
+ assert.doesNotMatch(origins,/stroke-dasharray|<circle|Meta /);
+ const out=run('outlier')[1];
+ assert.equal(out['Auditoria T4'].length,3);
+ assert.ok(out['Auditoria T4'].some(x=>x[2]==='MA01'&&x[10]==='Acima do máximo'));
+ assert.ok(out['Auditoria T4'].some(x=>x[2]==='MA23'&&x[10]==='Abaixo do mínimo'));
+ const [wood]=run('acumulado','Madeira');
+ assert.match(wood,/Balança Aeroporto/);assert.doesNotMatch(wood,/Pátio de Pitanga/);
+});
+
+test('Disponibilidade · filtros relacionais de transportadora, modal e frota nas duas abas',()=>{
+ const c=context([]);c.Produtividade=require('../produtividade.js');
+ c.fixtureFleet=[['BOBIG','Madeira','BOB01'],['BOBIG','Curta','BOB02'],['BIOMATA','Longa','BMT01']].map(([op,modal,k],i)=>({op,modal,k,day:'2026-12-28',unit:k,p:'ABC'+i,stage:'T0',a:0,len:86400,prod:0,lost:86400,plan:0,gap:86400}));
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.fleetPage=(view,q)=>{
+  pf.ready=true;pf.view=view;pf.filter=q;pf.mapping=mapping;pf.range='|';pf.cache=Produtividade.daily(fixtureFleet);
+  return pfReport().split('</nav>')[1].split('</div>')[0]
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const v of [0,1]){
+  const page=q=>c.window.fleetPage(v,q);
+  const bob=page({op:'BOBIG'});
+  assert.match(bob,/BOB01[^]*BOB02/);assert.doesNotMatch(bob,/BMT01|Longa/);
+  const wood=page({modal:'Madeira'});
+  assert.match(wood,/BOBIG[^]*BOB01/);assert.doesNotMatch(wood,/BIOMATA|BOB02|BMT01/);
+  assert.doesNotMatch(page({k:'BMT01'}),/BOBIG|Madeira/);
+  assert.match(page({}),/BMT01/);
+ }
+});
+
+test('Parâmetros · salvar cada aba mantém as configurações das outras três',async()=>{
+ const c=context([]);c.location.hash='#tempo/parametros';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.trySave=async route=>{
+  location.hash='#tempo/parametros'+route;
+  configVersion??=1;
+  await saveTempo({});
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const status={},saved=[];
+ c.fetch=async(url,{body})=>{saved.push(JSON.parse(body));return {ok:true,json:async()=>({revision:saved.length+1})}};
+ c.document.main.querySelector=()=>status;
+ const fields={
+  '[data-limit]':TempoCiclo.limits.flat().map(v=>({value:String(v??''),checkValidity:()=>true})),
+  '[data-yard-limit]':[15,240].map(valueAsNumber=>({valueAsNumber,checkValidity:()=>true})),
+  '#yard-names tr':[{querySelector:key=>({value:key==='[data-yard-code]'?'ma01':'Monte Alegre'}),querySelectorAll:()=>[20,70].map(valueAsNumber=>({valueAsNumber}))}],
+  '[data-crane]':[{value:'Campo',dataset:{crane:'G1'}}],'[data-modal]':[{value:'Madeira'}],
+  '[data-status-from]':[{dataset:{statusFrom:'Fila'},value:'Trabalhando'}]
+ };
+ const routes=['/descarga','/gruas','/status',''];
+ for(const [i,page] of routes.entries()){
+  c.document.main.querySelectorAll=k=>k.includes(['yard','crane','status','limit'][i])||i===1&&k==='[data-modal]'?fields[k]||[]:[];
+  await c.window.trySave(page);
+  assert.equal(status.textContent,'Parâmetros salvos.');
+  assert.equal(saved[i].revision,i+1);
+  assert.deepEqual(saved[i].grid[3],[['MA01','Monte Alegre',20,70]]);
+ }
+ assert.deepEqual(saved.at(-1).grid[1],[['G1','Campo','Madeira']]);
+ assert.deepEqual(saved.at(-1).grid[4],[['Fila','Trabalhando']]);
 });

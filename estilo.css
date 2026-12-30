@@ -596,3 +596,7 @@ button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-heig
 .yard-mean td:first-child{white-space:nowrap}
 .yard-mean td{font-variant-numeric:tabular-nums}
 @media print{.yard-mean td:first-child{white-space:normal}}
+.top .integration-tabs[aria-label="Configuração"]{flex-wrap:wrap;max-width:100%;margin-left:0}
+.settings-hub>.panel input[type=number]{max-width:100%;padding:8px}
+.settings-hub>.panel input,.settings-hub>.panel select{border-radius:7px;border:1px solid var(--line);padding:8px}
+.settings-hub>.panel th{white-space:normal}
