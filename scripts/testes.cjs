@@ -1332,10 +1332,10 @@ test('Carregamento · filas zeradas, média de amarração por dia e conferênci
  const rows=[make(1,27,null,21,12),make(2,27,20,21,15),make(3,27,null,21,null,151),
   make(4,28,null,20,8),make(5,28,null,20,null),make(6,29,101,51,41),make(7,29,100,50,null)];
  const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
- const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.inspectT2=(mode,all=false,crit='off')=>{
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.bands=outlierBands;window.inspectT2=(mode,all=false,crit='off',stage='')=>{
   location.hash='#tempo/carga'+mode;tempoDayFilters.carga.day='2026-12-27';dateModel='loading';tempoOptions.critical=crit;
-  outFilter.view=all?'all':'only';baseAudit={sheets:[],params:[],figures:[]};
-  const html=tempoReport();return {html,s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))}
+  outFilter.stage=stage;outFilter.view=all==='none'?'none':all?'all':'only';charts.length=0;baseAudit={sheets:[],params:[],figures:[]};
+  const html=tempoReport();return {html,draw:charts[0],s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))}
  };const loadOptions=`);
  vm.runInNewContext(src+';startDashboard()',c);
  const daily=c.window.inspectT2('');
@@ -1353,4 +1353,27 @@ test('Carregamento · filas zeradas, média de amarração por dia e conferênci
  assert.equal(all.s['Auditoria T2'].length,7);
  assert.match(all.html,/<mark>13,50/);
  assert.equal(rows[2][25],null);
+
+ const show=(stage,view=false)=>c.window.inspectT2('/outlier',view,'off',stage);
+ assert.equal(show('','none').s['Auditoria T2'].length,6);
+ assert.equal(show('0').s['Auditoria Fila crítica'][0][5],151);
+ assert.equal(show('3',true).s['Auditoria Amarração'].length,4);
+ assert.equal(show('3','none').s['Auditoria Amarração'].length,3);
+ assert.equal(show('3').s['Auditoria Amarração'][0][5],41);
+ assert.equal(show('1','none').s['Auditoria Fila de carga'].length,2);
+ const loading=show('2','none');
+ assert.equal(loading.s['Auditoria Carregamento'].length,6);
+ assert.match(loading.html,/5 \(83%\)/);
+ assert.doesNotMatch(loading.html,/Etapa fora do limite/);
+ const axis=[],ys=[],ctx=new Proxy({fillText:t=>axis.push(t),arc:(x,y)=>ys.push(y)},{get:(o,k)=>o[k]||(()=>{})});
+ const canvas={getBoundingClientRect:()=>({width:600,height:320}),getContext:()=>ctx};
+ loading.draw(canvas);
+ assert.deepEqual(axis.slice(0,8),['0','10','20','30','40','50','60','>60']);
+ axis.length=ys.length=0;
+ audit.draw(canvas);
+ assert.equal(axis[7],'>180');
+ assert.equal(ys[0],12);
+ const bands=c.window.bands([0,15,30,45,60,90,120,180,240,300,360,480,600,710,720,721,5000,null].map(total=>({total})));
+ assert.deepEqual(Array.from(bands,b=>b[1]),[2,1,1,1,1,1,1,1,1,1,1,1,2,2]);
+ assert.ok(Math.abs(bands.reduce((a,b)=>a+b[2],0)-100)<1e-9);
 });

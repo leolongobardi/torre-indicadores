@@ -140,7 +140,7 @@ function chart(label,draw,short=false){
  const index=charts.push(draw)-1;
  return `<canvas class="chart ${short?'short':''}" data-chart="${index}" role="img" aria-label="${label}">${label}</canvas>`;
 }
-function plot(el,max,labels,paint,lower=0,percentAxis=false){
+function plot(el,max,labels,paint,lower=0,percentAxis=false,ceiling=null){
  const rect=el.getBoundingClientRect(), w=rect.width,h=rect.height;
  if(!w||!h)return;
  const ratio=Math.min(window.devicePixelRatio||1,2);
@@ -149,10 +149,11 @@ function plot(el,max,labels,paint,lower=0,percentAxis=false){
  const left=percentAxis?63:43,right=w-(percentAxis?48:12),top=12,base=h-31,span=right-left;
  const X=x=>left+x*span,Y=y=>base-(y-lower)/((max-lower)||1)*(base-top);
  c.font='12px system-ui';c.textBaseline='middle';
- for(let i=0;i<=4;i++){
-  const v=lower+((max-lower)||1)*i/4,y=Y(v);
+ const ticks=ceiling==null?4:7;
+ for(let i=0;i<=ticks;i++){
+  const v=lower+((max-lower)||1)*i/ticks,y=Y(v);
   c.strokeStyle='#e1e9e3';c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();
-  c.fillStyle='#4e6658';c.textAlign='right';c.fillText(f(v,v%1?1:0),left-6,y);
+  c.fillStyle='#4e6658';c.textAlign='right';c.fillText(ceiling==null?f(v,v%1?1:0):i===ticks?'>'+f(ceiling,0):f(Math.round(v),0),left-6,y);
   if(percentAxis){c.textAlign='left';c.fillText(i*25+'%',right+5,y);}
  }
  c.textAlign='center';c.fillStyle='#4e6658';
@@ -2431,49 +2432,68 @@ function loadingMetrics(rows,opt){
 }
 const fillNote='Filas sem registro valem zero. Amarração ausente recebe a média das amarrações válidas do dia no recorte, antes da divisão por hora ou grua. Sem referência no dia, ela permanece vazia. Valores excluídos pelos limites não são preenchidos.';
 const outFilter={view:'only'};
+function outlierBands(rows){
+ const cuts=[15,30,45,60,90,120,180,240,300,360,480,600,720,Infinity];
+ const counts=cuts.map(()=>0);
+ let n=0;
+ for(const {total} of rows)if(Number.isFinite(total)){
+  counts[cuts.findIndex(v=>total<=v)]++;
+  n++;
+ }
+ return cuts.map((v,i)=>[i===0?'≤15':v===Infinity?'>720':cuts[i-1]+'–'+v,counts[i],n?100*counts[i]/n:0]);
+}
 function loadOutliers(header){
  if(!wideTempo())return header+note('Importe a base Klaze + Maxtrack para consultar as etapas.');
  if(remoteConfig&&configVersion===null)return header+note(configMessage);
  const q=outFilter,opt={...activeOptions(),trim:'on'};
+ const stage=q.stage==null||q.stage===''?null:Number(q.stage),single=stage!==null;
+ const name=single?fieldNames[stage]:'T2',views=[['only','Apenas outliers'],['none','Sem outlier'],['all','Todos os dados']];
+ if(stage===0)opt.critical='on';
  const records=datedTempo().filter(r=>TempoCiclo.matches(r,mapping,opt));
  const units=[...new Set(records.map(TempoCiclo.craneFor))].sort();
  if(!units.includes(q.unit))q.unit='';
  const dates=[...new Set(records.map(r=>r[0]).filter(Boolean))].sort();
  const from=q.from||dates[0]||'',to=q.to||dates.at(-1)||'';
- const controls='<div class="filters">'+select('ot-view','Exibir',q.view,[['only','Apenas outliers'],['all','Todos os dados']])+
+ const controls='<div class="filters">'+select('ot-view','Exibir',q.view,views)+
  '<label>De<input type="date" data-change="ot-from" value="'+text(from)+'"></label><label>Até<input type="date" data-change="ot-to" value="'+text(to)+'"></label>'+
  select('ot-unit','Grua',q.unit,[['','Todas'],...units.map(u=>[u,u])])+
- select('ot-stage','Etapa fora do limite',q.stage||'',[['','Qualquer'],...fieldNames.map((n,i)=>[String(i),n])])+
- select('rule-critical','Fila crítica',opt.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']])+
+ select('ot-stage','Etapa',q.stage??'',[['','Tudo'],...fieldNames.map((n,i)=>[String(i),n])])+
+ (single?'':select('rule-critical','Fila crítica',opt.critical,[['off','Excluir fila crítica'],['on','Incluir fila crítica']]))+
  select('rule-type','Tipo',opt.type,[['','Todos'],['Campo','Campo'],['Pátio','Pátio']])+
  select('rule-modal','Modal',opt.modal,[['','Todos'],...[...new Set(['Longa',...[...mapping.values()].map(r=>r[1])])].map(v=>[v,v])])+
  '<button data-ot-clear>Todo o período</button></div>';
  const filtered=records.filter(r=>r[0]>=from&&r[0]<=to&&(!q.unit||TempoCiclo.craneFor(r)===q.unit));
- const review=fieldReview(TempoCiclo.expand(filtered,rules,mapping,opt));
+ const review=single?null:fieldReview(TempoCiclo.expand(filtered,rules,mapping,opt));
  const all=[];
  for(const r of filtered){
   const unit=TempoCiclo.craneFor(r);
-  const item=r[2]?review.get(r[1]):null;
+  const item=!single&&r[2]?review.get(r[1]):null;
   const raw=[16,19,22,25].map(k=>r[k]),flags=[],reasons=[];
   let total=null;
   raw.forEach((v,i)=>{
-   if(!Number.isFinite(v)||(!i&&opt.critical==='off'))return;
+   if((single&&stage!==i)||!Number.isFinite(v)||(!i&&opt.critical==='off'))return;
    total=(total??0)+v;
    const [lo,hi]=rules[i];
    if(lo!=null&&v<lo||hi!=null&&v>hi){
     flags.push(i);reasons.push(fieldNames[i]+(lo!=null&&v<lo?' < '+f(lo,2):' > '+f(hi,2)));
    }
   });
+  if(single){
+   if(total!=null)all.push({r,unit,raw,flags,reasons,total,arrival:r[14+stage*3],reason:flags.length?'Fora do limite':''});
+   continue;
+  }
   const reason=!r[2]?'Sem ID Maxtrack':!item?'Sem T2':item.reason;
   all.push({r,unit,raw,flags,reasons,total,arrival:item?.arrival||TempoCiclo.loadingStart(r),reason,time:reason?null:item.duration});
  }
- const metrics=loadingMetrics(all.filter(x=>!x.reason).map(x=>({raw:x.r,time:x.time})),opt);
- for(const x of all){
-  const m=metrics.get(x.r[1]);
-  if(m){x.time=m.time;x.filled=m.filled?m.tie:null}
+ if(!single){
+  const metrics=loadingMetrics(all.filter(x=>!x.reason).map(x=>({raw:x.r,time:x.time})),opt);
+  for(const x of all){
+   const m=metrics.get(x.r[1]);
+   if(m){x.time=m.time;x.filled=m.filled?m.tie:null}
+  }
  }
  const flagged=all.filter(x=>x.flags.length);
- const selected=(q.view==='all'?all:flagged).filter(x=>!q.stage||x.flags.includes(+q.stage));
+ const selected=q.view==='all'?all:q.view==='none'?all.filter(x=>!x.flags.length&&Number.isFinite(x.total)):flagged;
  const count=n=>f(n,0),pct=(n,d)=>d?f(n*100/d,1)+'%':'—';
  const rows=selected.sort((a,b)=>b.flags.length-a.flags.length||(b.total??-Infinity)-(a.total??-Infinity)||b.r[0].localeCompare(a.r[0]));
  const limits=rules.map(([lo,hi],i)=>{
@@ -2482,42 +2502,49 @@ function loadOutliers(header){
   const low=values.filter(v=>lo!=null&&v<lo).length,high=values.filter(v=>hi!=null&&v>hi).length;
   return [fieldNames[i],off?'Desativada':f(lo,2),off?'Desativada':f(hi,2),count(values.length),off?'—':count(low),off?'—':count(high),off?'—':pct(low+high,values.length)];
  });
- const prefix=header+controls+note('O teste usa os tempos originais de cada etapa e os limites de Parâmetros, inclusive quando o Diário está sem limites. Valores iguais ao limite são aceitos. Ausências e exclusões administrativas não geram alertas. Uma viagem pode ter várias etapas fora do limite.')+
- kpis([['Viagens no período',count(all.length)],['Com outlier',count(flagged.length),pct(flagged.length,all.length)+' do período'],['Viagens exibidas',count(rows.length)],['Etapas fora do limite',count(rows.reduce((n,x)=>n+x.flags.length,0))],['Com T2 válido',count(rows.filter(x=>!x.reason).length),'Entre as exibidas'],['Excluídas do cálculo',count(rows.filter(x=>x.reason).length),'Entre as exibidas']]);
+ const prefix=header+controls+(single?
+ note('Somente '+name+' é avaliada. O filtro Exibir usa os limites desta etapa em Parâmetros. Valores iguais aos limites são aceitos. A dispersão usa a hora de início da etapa.')+
+ kpis([['Com duração',count(all.length)],['Sem duração',count(filtered.length-all.length),'Fora da análise'],['Com outlier',count(flagged.length),pct(flagged.length,all.length)+' das durações'],['Sem outlier',count(all.length-flagged.length)],['Viagens exibidas',count(rows.length)],['Média exibida (min)',rows.length?f(mean(rows.map(x=>x.total)),2):'—']]):
+ note('O teste usa os tempos originais de cada etapa e os limites de Parâmetros, inclusive quando o Diário está sem limites. Valores iguais ao limite são aceitos. Ausências e exclusões administrativas não geram alertas. Uma viagem pode ter várias etapas fora do limite.')+
+ kpis([['Viagens no período',count(all.length)],['Com outlier',count(flagged.length),pct(flagged.length,all.length)+' do período'],['Viagens exibidas',count(rows.length)],['Etapas fora do limite',count(rows.reduce((n,x)=>n+x.flags.length,0))],['Com T2 válido',count(rows.filter(x=>!x.reason).length),'Entre as exibidas'],['Excluídas do cálculo',count(rows.filter(x=>x.reason).length),'Entre as exibidas']]));
  if(!rows.length)return prefix+note(from>to?'A data inicial deve vir antes da final.':'Sem registros para esta seleção.');
  const comparable=rows.filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.total));
- const impact=fieldNames.map((label,i)=>{
+ const impact=single?[]:fieldNames.map((label,i)=>{
   const affected=rows.filter(x=>x.flags.includes(i));
   const mins=affected.map(x=>x.raw[i]);
   return [label,count(affected.length),count(affected.filter(x=>!x.reason).length),count(affected.filter(x=>x.reason).length),f(mean(mins),2),f(mins.reduce((a,b)=>Math.max(a,b),-Infinity),2)];
  });
  const palette=['#16755d','#c34237','#7952a7'],kind=x=>Math.min(2,x.flags.length);
- const dots=rows.filter(x=>x.arrival&&Number.isFinite(x.total)).sort((a,b)=>kind(a)-kind(b));
- const upper=dots.reduce((m,x)=>Math.max(m,x.total),1)*1.08,lower=dots.reduce((m,x)=>Math.min(m,x.total),0);
- const scatterPlot=legend(['Dentro dos limites','Uma etapa fora','Duas ou mais fora'].map((n,i)=>[palette[i],n]))+
- (dots.length?chart('Chegada e T2 bruto em minutos',el=>plot(el,upper,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{
+ const dots=rows.filter(x=>x.arrival&&Number.isFinite(Date.parse(x.arrival))&&Number.isFinite(x.total)).sort((a,b)=>kind(a)-kind(b));
+ const cap=single?[120,120,60,60][stage]:180,upper=cap+cap/6;
+ const overflow=dots.filter(x=>x.total>cap).length;
+ const scatterPlot=legend((single?['Dentro dos limites','Fora do limite']:['Dentro dos limites','Uma etapa fora','Duas ou mais fora']).map((n,i)=>[palette[i],n]))+
+ (dots.length?chart(name+' em minutos por hora',el=>plot(el,upper,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{
   for(const x of dots){
    const h=Number(x.arrival.slice(11,13))+Number(x.arrival.slice(14,16))/60;
-   c.globalAlpha=x.flags.length ? .8 : .32;c.fillStyle=palette[kind(x)];c.beginPath();c.arc(X(h/24),Y(x.total),x.flags.length?3:2,0,7);c.fill();
+   c.globalAlpha=x.flags.length ? .8 : .32;c.fillStyle=palette[kind(x)];c.beginPath();c.arc(X(h/24),Y(x.total>cap?upper:Math.max(0,x.total)),x.flags.length?3:2,0,7);c.fill();
   }
- },lower)):note('Sem horários para o gráfico.'));
- const cuts=[15,30,45,60,90,120,Infinity];
- const freq=cuts.map((v,i)=>rows.filter(x=>x.total!=null&&x.total>(cuts[i-1]??-Infinity)&&x.total<=v).length);
- const cols=['Dia','Chegada','Grua','Prefixo','Bloco',...fieldNames,'T2 bruto','T2 considerado','Amarração preenchida','Etapas fora do limite','Situação','ID Klaze','ID Maxtrack'];
- const line=x=>[x.r[0],x.arrival?.slice(11,19),x.unit,x.r[6]||x.r[5],x.r[7],...x.raw,x.total,x.time,x.filled,x.reasons.join(' · '),x.reason||'Válida',x.r[1],x.r[2]];
- baseParams({De:from,Até:to,Exibir:q.view==='all'?'Todos':'Outliers',Grua:q.unit||'Todas','Fila crítica':opt.critical,Tipo:opt.type,Modal:opt.modal,Etapa:fieldNames[q.stage]||'Todas'});
- if(baseAudit)baseSheet('Auditoria T2',cols,rows.map(line));
+ },0,false,cap)):note('Sem horários para o gráfico.'));
+ const bands=outlierBands(rows),peak=Math.max(1,...bands.map(b=>b[1]));
+ const distribution=baseFigure(['Faixa (min)','Viagens','Percentual (%)'],bands)+
+ '<div class="ot-bands">'+bands.map(([label,n,share])=>'<div><span>'+text(label)+'</span><span><i style="width:'+100*n/peak+'%"></i></span><b>'+count(n)+' ('+count(Math.round(share))+'%)</b></div>').join('')+'</div>';
+ const cols=single?['Dia','Início','Grua','Prefixo','Bloco',name+' (min)','Situação','ID Klaze','ID Maxtrack']:['Dia','Chegada','Grua','Prefixo','Bloco',...fieldNames,'T2 bruto','T2 considerado','Amarração preenchida','Etapas fora do limite','Situação','ID Klaze','ID Maxtrack'];
+ const line=x=>single?[x.r[0],x.arrival?.slice(11,19),x.unit,x.r[6]||x.r[5],x.r[7],x.total,x.reasons.join(' · ')||'Dentro dos limites',x.r[1],x.r[2]]:[x.r[0],x.arrival?.slice(11,19),x.unit,x.r[6]||x.r[5],x.r[7],...x.raw,x.total,x.time,x.filled,x.reasons.join(' · '),x.reason||'Válida',x.r[1],x.r[2]];
+ baseParams({De:from,Até:to,Exibir:views.find(v=>v[0]===q.view)[1],Grua:q.unit||'Todas',...(single?{}:{'Fila crítica':opt.critical}),Tipo:opt.type,Modal:opt.modal,Etapa:single?name:'Tudo'});
+ if(baseAudit)baseSheet('Auditoria '+name,cols,rows.map(line));
  const [visible,pager]=pageRows(rows,100);
- return prefix+'<div class="op-pair">'+panel('Dispersão · hora × tempo de campo','T2 bruto em minutos. '+count(dots.length)+' viagens com horário e duração.',scatterPlot)+
- panel('Distribuição das viagens por faixa de T2','Viagens por faixa de minutos brutos. Cada limite superior está incluído.',bars(['≤15','15–30','30–45','45–60','60–90','90–120','>120'],freq,navy,null,true))+'</div>'+
- panel('Limites e ocorrências por etapa','Minutos e contagens das viagens exibidas. A taxa considera apenas valores registrados.',table(['Etapa','Mínimo','Máximo','Com valor','Abaixo','Acima','Fora (%)'],limits))+
- panel('Impacto dos outliers','Viagens com a etapa fora do limite. Uma viagem permanece válida quando há outra duração aceita e a chegada é válida. As linhas podem incluir a mesma viagem.'+
- (comparable.length?' Nas '+count(comparable.length)+' viagens exibidas com T2 válido, a média bruta é '+f(mean(comparable.map(x=>x.total)),2)+' min e a média após limites e preenchimento é '+f(mean(comparable.map(x=>x.time)),2)+' min.':''),table(['Etapa','Viagens afetadas','Mantidas','Excluídas','Média da etapa (min)','Máximo (min)'],impact))+
- panel('Conferência por viagem','Tempos em minutos. Vermelho indica valor fora do limite. O T2 bruto respeita a seleção de fila crítica. O T2 considerado aplica limites, remove duplicidades e inclui a média diária em amarelo quando aplicável. A exportação inclui toda a seleção.',
+ return prefix+'<div class="op-pair ot-plots">'+panel('Dispersão · hora × '+(single?name:'tempo de campo'),
+ count(dots.length)+' viagens com horário e duração em minutos. A linha >'+cap+' reúne '+count(overflow)+' acima desse tempo. A tabela mantém os valores originais.'+(dots.some(x=>x.total<0)?' Valores negativos aparecem em zero.':''),scatterPlot)+
+ panel('Distribuição das viagens por faixa de '+name,'Percentual sobre '+count(bands.reduce((sum,b)=>sum+b[1],0))+' viagens exibidas com duração. Cada faixa inclui o limite superior em minutos.',distribution)+'</div>'+
+ panel('Limites e ocorrências por etapa','Minutos e contagens das viagens exibidas. A taxa considera apenas valores registrados.',table(['Etapa','Mínimo','Máximo','Com valor','Abaixo','Acima','Fora (%)'],single?[limits[stage]]:limits))+
+ (single?'':panel('Impacto dos outliers','Viagens com a etapa fora do limite. Uma viagem permanece válida quando há outra duração aceita e a chegada é válida. As linhas podem incluir a mesma viagem.'+
+ (comparable.length?' Nas '+count(comparable.length)+' viagens exibidas com T2 válido, a média bruta é '+f(mean(comparable.map(x=>x.total)),2)+' min e a média após limites e preenchimento é '+f(mean(comparable.map(x=>x.time)),2)+' min.':''),table(['Etapa','Viagens afetadas','Mantidas','Excluídas','Média da etapa (min)','Máximo (min)'],impact)))+
+ panel('Conferência por viagem',single?'Duração registrada em minutos. Valores fora do limite aparecem em vermelho.':'Tempos em minutos. Vermelho indica valor fora do limite. O T2 bruto respeita a seleção de fila crítica. O T2 considerado aplica limites, remove duplicidades e inclui a média diária em amarelo quando aplicável. A exportação inclui toda a seleção.',
  '<div class="ot-grid">'+table(cols,visible.map(x=>line(x).map((v,i)=>{
   if(!i)return dateBr(v);
+  if(single&&i>5)return text(v||'—');
   if(i===11)return v==null?'—':'<mark>'+f(v,2)+'</mark>';
-  if(i>=5&&i<=10)return x.flags.includes(i-5)?'<strong style="color:#ad2822;background:#ffe9e6;padding:3px">'+f(v,2)+'</strong>':f(v,2);
+  if(i>=5&&i<=10)return x.flags.includes(single?stage:i-5)?'<strong style="color:#ad2822;background:#ffe9e6;padding:3px">'+f(v,2)+'</strong>':f(v,2);
   return text(v||'—');
  })))+'</div>'+pager);
 }
