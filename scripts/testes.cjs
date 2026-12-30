@@ -1583,3 +1583,31 @@ test('Ciclo · valores nas barras sem escalas laterais, linhas por origem e prod
  assert.equal((lines.match(/class="yard-series" d="M[^"]+L/g)||[]).length,2);
  assert.doesNotMatch(lines,/<rect /);
 });
+
+test('Descarga acumulada · mapas separam fim e início do T4 e respeitam os filtros',()=>{
+ const make=(id,start,end,min,site='MA01')=>{
+  const ts=v=>'2026-12-'+v+':00';
+  return Object.assign(Array(44).fill(null),{0:ts(start).slice(0,10),1:'id'+id,2:'m'+id,3:ts(start),6:'CM'+id,29:ts(start),30:ts(end),31:min,37:site});
+ };
+ const rows=[make(1,'14T23:30','15T01:00',90),make(2,'15T06:00','15T07:00',60),
+  make(3,'16T23:30','17T00:20',50),make(4,'16T12:00','16T13:00',60,'OR01'),
+  make(5,'16T12:00','16T13:00',60,null),make(6,'16T12:00','16T13:00',null),
+  make(7,'16T08:00','16T14:00',360)];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/descarga/acumulado';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.maps=(dimension='',outliers='excluir',from='2026-12-15')=>{
+  dateModel='end';Object.assign(accFilters.descarga,{from,to:'2026-12-16',dimension,outliers});
+  baseAudit={sheets:[],params:[],figures:[]};
+  const html=tempoReport();return {html,s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))};
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ const {html,s}=c.window.maps();
+ assert.match(html,/Tempo diário por destino[^]*1 de 1[^]*0 de 1[^]*Chegadas por hora e destino · volume acumulado[^]*terminaram nele · <b>1[^]*terminaram depois · <b>1/);
+ assert.equal(html.split('Dispersão · hora de início').length,2);
+ const daily=s['T4 por destino e dia'],total=s['Entradas T4 por hora'].at(-1);
+ assert.equal(daily.length,2);
+ assert.equal(daily.find(x=>x[0]==='MA01')[3],75);
+ assert.equal(total.at(-1),3);
+ for(const h of [6,12,23])assert.equal(total[h+1],1);
+ assert.equal(c.window.maps('','incluir').s['Entradas T4 por hora'].at(-1).at(-1),5);
+ assert.equal(c.window.maps('OR01').s['Entradas T4 por hora'].at(-1).at(-1),1);
+});

@@ -2762,6 +2762,58 @@ function yardPeriod(rows,from,to,q,include,source){
  const both=[trend(true),trend(false)].filter(Boolean);
  return (both.length===2?'<div class="yard-pair">'+both.join('')+'</div>':both.join(''))+heat+stageInsights(raw,true)+yardScatter(timed,q);
 }
+function yardMaps(rows,from,to,q,include){
+ const periodDays=(Date.parse(to)-Date.parse(from))/86400000+1;
+ const days=periodDays<=3660?Array.from({length:periodDays},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)):[...new Set(rows.map(r=>r.day))].sort();
+ const hours=Array.from({length:24},(_,i)=>hour(i)),totals=hours.map(()=>0);
+ const daily=[...group(rows,x=>x.unit)].map(([site,list])=>{
+  const groups=group(list,x=>x.day);
+  const cells=days.map(day=>{
+   const trips=groups.get(day);
+   return trips?{avg:mean(trips.map(x=>x.time)),n:trips.length}:null;
+  });
+  const loss=list.reduce((sum,x)=>sum+Math.max(0,x.time-dropGoal),0);
+  return {site,cells,loss,above:cells.filter(c=>c&&c.avg>60).length,active:groups.size};
+ }).sort((a,b)=>b.loss-a.loss||a.site.localeCompare(b.site));
+ const colors=['#c2e3d3','#e5f3eb','#fce6cb','#f7c1ac'];
+ const dayLabel=d=>dateBr(d).slice(0,from.slice(0,4)===to.slice(0,4)?5:10);
+ const dailyTable=table(['Destino',...days.map(dayLabel),'Dias > 60 min'],daily.map(({site,cells,above,active})=>[
+  text(yardName(site)),...cells.map(c=>c?
+   '<span style="background:'+colors[c.avg<=45?0:c.avg<=60?1:c.avg<=90?2:3]+'">'+f(c.avg,1)+'<small>'+f(c.n,0)+' viag.</small></span>':'<span>—</span>'),
+  '<strong>'+above+' de '+active+'</strong>'
+ ]),'yard-map');
+ const byDay=panel('Tempo diário por destino','T4 médio em minutos e viagens por dia. A última coluna compara os dias acima de 60 minutos com os dias com movimento.',
+  dailyTable+legend(['Até 45 min','Acima de 45 até 60','Acima de 60 até 90','Acima de 90 min'].map((v,i)=>[colors[i],v])));
+ // A matriz de entradas segue o início real do T4, inclusive nas viradas do período.
+ const sites=new Map();
+ let before=0,after=0;
+ for(const r of rawTempo()){
+  if(!r[29]||!r[30]||!Number.isFinite(r[31])||(!include&&!yardValid(r))||!TempoCiclo.matches(r,mapping,{modal:q.modal}))continue;
+  const site=yardDestination(r);
+  if(q.dimension&&q.dimension!==site)continue;
+  const start=r[29].slice(0,10),end=r[30].slice(0,10),h=Number(r[29].slice(11,13));
+  if(start<from&&end>=from&&end<=to)before++;
+  if(start<from||start>to||!Number.isInteger(h)||h<0||h>23)continue;
+  if(end>to)after++;
+  if(!sites.has(site))sites.set(site,{site,bins:hours.map(()=>0),n:0});
+  const item=sites.get(site);
+  item.bins[h]++;item.n++;totals[h]++;
+ }
+ const arrivals=[...sites.values()].sort((a,b)=>b.n-a.n||a.site.localeCompare(b.site));
+ const peak=arrivals.reduce((v,item)=>Math.max(v,...item.bins),1);
+ const n=totals.reduce((a,b)=>a+b,0);
+ const cols=['Destino',...hours,'Total'];
+ const arrivalTable=table(cols,[...arrivals.map(({site,bins,n})=>[text(yardName(site)),...bins.map(v=>{
+  const t=v/peak;
+  return '<span style="background:rgba(23,108,78,'+(.05+.89*t)+');color:'+(t>.64?'white':'#142e25')+'">'+(v?f(v,0):'·')+'</span>';
+ }),'<strong>'+f(n,0)+'</strong>']),['Entradas',...totals.map(v=>'<strong>'+f(v,0)+'</strong>'),'<strong>'+f(n,0)+'</strong>']],'yard-map yard-volume');
+ if(baseAudit){
+  baseSheet('T4 por destino e dia',['Código','Destino','Dia','T4 médio (min)','Viagens','Acima de 60 min'],daily.flatMap(({site,cells})=>cells.flatMap((c,i)=>c?[[site,yardName(site),days[i],c.avg,c.n,c.avg>60]]:[])));
+  baseSheet('Entradas T4 por hora',cols,[...arrivals.map(x=>[yardName(x.site),...x.bins,x.n]),['Entradas',...totals,n]]);
+ }
+ return '<div class="yard-maps">'+byDay+panel('Chegadas por hora e destino · volume acumulado',f(n,0)+' entradas pelo início do T4 no período. A cor indica o volume. Só entram viagens encerradas com duração conhecida.',
+  arrivalTable+'<p class="yard-crossing">Entraram antes do período e terminaram nele · <b>'+f(before,0)+'</b>. Entraram no período e terminaram depois · <b>'+f(after,0)+'</b>.</p>')+'</div>';
+}
 function accumulated(route,events,header){
  const loading=route==='carga',q=accFilters[route],target=loading?goal:dropGoal;
  const label=loading?'carregamento':'descarga',unit=loading?'Grua':'Destino';
@@ -2795,7 +2847,7 @@ function accumulated(route,events,header){
  select('acc-dimension',unit,q.dimension,[['','Todos'],...names.map(n=>[n,display(n)])])+
  (loading&&q.dimension&&!exportingReport?`<button data-hours="${text(q.dimension)}" data-from="${text(from)}" data-to="${text(to)}">Horas por status</button>`:'')+'<button data-acc-clear>Todo o período</button></div>';
  rows=rows.filter(r=>(loading||TempoCiclo.matches(r.raw,mapping,{modal:q.modal}))&&r.day>=from&&r.day<=to&&(!q.dimension||r.unit===q.dimension));
- if(!rows.length)return header+controls+note(from>to?'A data inicial deve vir antes da final.':'Sem viagens válidas para os filtros selecionados.');
+ if(!rows.length)return header+controls+note(from>to?'A data inicial deve vir antes da final.':'Sem viagens válidas para os filtros selecionados.')+(!loading&&from&&to&&from<=to?yardMaps([],from,to,q,include):'');
  if(loading){
   const metrics=loadingMetrics(rows,activeOptions());
   for(const row of rows){
@@ -2863,7 +2915,7 @@ function accumulated(route,events,header){
  pair(panel('Horas perdidas por dia','Excesso individual sobre a meta, em horas.',combo(days.map(([d])=>dateLabel(d)),delay.map(v=>[v]),days.map(([,s])=>s.n),['Horas perdidas'],null,false,false,false,true)),
  panel('Tempo médio por hora de chegada','Barras em minutos e linha de volume de viagens.',combo(byHour.map(([k])=>k==='Sem hora'?k:k+'h'),byHour.map(([,s])=>[s.avg]),byHour.map(([,s])=>s.n),['Média'],target,false,false,false,true)))+
  (loading?'':matrix(places.sort((a,b)=>b[1].loss-a[1].loss),'Desempenho por destino',unit,display))+
- '<details><summary>Conferir resultados de cada dia</summary>'+matrix(days,'Resultados diários','Dia',dateBr)+'</details>';
+ '<details><summary>Conferir resultados de cada dia</summary>'+matrix(days,'Resultados diários','Dia',dateBr)+'</details>'+(loading?'':yardMaps(rows,from,to,q,include));
 }
 
 function tempoOperationalDay(rows,route){
@@ -4164,6 +4216,66 @@ async function exportReportBase(button){
  }
 }
 
+// Controles nativos também funcionam no HTML estático sem carregar scripts.
+const yardPilot=()=>location.hash==='#tempo/descarga/acumulado';
+let yardFiltersOpen=false,expandedScatter=false;
+function yardMobile(root,offline=false){
+ root.classList?.toggle('yard-pilot',yardPilot());
+ const layout=offline?null:root.closest?.('.layout');
+ layout?.classList.toggle('yp-layout',yardPilot());
+ if(layout){
+  layout.classList.remove('yp-menu-open');
+  const nav=layout.querySelector('.yp-nav');
+  if(nav)nav.checked=false;
+ }
+ if(!yardPilot()||!root.querySelectorAll)return;
+ const toggle=(key,closed,open,checked=false)=>'<label class="yp-toggle"><input type="checkbox" class="yp-'+key+'" '+(checked?'checked':'')+'><span>'+closed+'</span><span>'+open+'</span></label>';
+ if(!offline){
+  for(const filters of root.querySelectorAll(':scope > .filters')){
+   filters.insertAdjacentHTML('beforebegin','<div class="yp-controls'+(yardFiltersOpen?' yp-open':'')+'">'+toggle('filters','Filtros ▾','Recolher filtros ▴',yardFiltersOpen)+'</div>');
+  }
+  const rail=layout?.querySelector('.rail');
+  if(rail&&!rail.querySelector('.yp-menu')){
+   rail.insertAdjacentHTML('afterbegin','<div class="yp-menu">'+toggle('nav','☰ Menu','✕ Fechar')+'</div>');
+   rail.querySelector('.yp-nav').addEventListener('change',e=>layout.classList.toggle('yp-menu-open',e.target.checked),opt);
+  }
+ }
+ for(const box of root.querySelectorAll('.panel')){
+  if(!box.querySelector('svg,canvas,img.chart,.tablewrap,.yard-bars'))continue;
+  const scatter=box.querySelector('.yard-scatter');
+  if(scatter){
+   const viewport=document.createElement('div');
+   viewport.className='yp-scatter-scroll';
+   scatter.before(viewport);viewport.append(scatter);
+  }
+  if(scatter&&!offline&&expandedScatter)box.classList.add('yp-full');
+  const expand=toggle('expand','⛶ Ampliar','✕ Fechar',!!scatter&&!offline&&expandedScatter);
+  box.insertAdjacentHTML('afterbegin','<div class="yp-controls">'+(scatter?toggle('zoom','2× Zoom','1× Voltar'):'')+expand+'</div>');
+  if(!offline)box.insertAdjacentHTML('beforeend','<output class="yp-tip" hidden></output>');
+ }
+}
+main.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.classList?.contains('yp-filters')){yardFiltersOpen=el.checked;el.closest('.yp-controls').classList.toggle('yp-open',el.checked);}
+ if(el.classList?.contains('yp-expand')||el.classList?.contains('yp-zoom')){
+  el.closest('.panel').classList.toggle(el.classList.contains('yp-expand')?'yp-full':'yp-magnified',el.checked);
+  if(el.closest('.yard-dispersion')&&el.classList.contains('yp-expand'))expandedScatter=el.checked;
+  requestAnimationFrame(redraw);
+ }
+},opt);
+main.addEventListener('keydown',e=>{
+ if(e.key!=='Escape'||!yardPilot())return;
+ const current=main.querySelector('.yp-expand:checked');
+ if(current){current.click();current.focus({preventScroll:true});}
+},opt);
+main.addEventListener('click',e=>{
+ if(!yardPilot()||!e.target.closest?.('svg'))return;
+ const box=e.target.closest('.panel'),tip=box?.querySelector('.yp-tip');
+ if(!tip||!box.querySelector('.yp-controls').getClientRects().length)return;
+ const hit=e.target.closest('rect,circle,g')?.querySelector('title');
+ tip.hidden=!hit;
+ if(hit)tip.textContent=hit.textContent;
+},opt);
 function exportReportHtml(){
  const previousCharts=charts, previousCases=lastCaseRows;
  const snapshot=document.createElement('main');
@@ -4200,6 +4312,7 @@ function exportReportHtml(){
   const title=snapshot.querySelector('h1')?.textContent??'Torre Indicadores';
   const styles=[...document.querySelectorAll('head style')].map(el=>el.textContent).join('\n');
   snapshot.removeAttribute('style');
+  yardMobile(snapshot,true);
   const content='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'+
    '<title>'+text(title)+'</title><style>'+styles+'</style></head><body>'+snapshot.outerHTML+'</body></html>';
@@ -4243,6 +4356,8 @@ function render(focusSearch=false,caret=null){
  main.innerHTML=report.replace('</header>',
   '<div class="report-actions"><button class="print-button" data-print-report="1">Imprimir</button><button class="print-button" data-export-html="1">Gerar HTML</button><button type="button" class="print-button" data-export-base="1">Gerar base de dados</button><span role="status" data-base-status></span></div></header>')+
   '<span class="print-tab">'+text(activeTab?.[1]||'')+'</span>';
+ if(!yardPilot())expandedScatter=false;
+ yardMobile(main);
  if(typeof Portal!=='undefined')Portal.filter();
  if(focusSearch){
   const input=main.querySelector('[data-search]');
