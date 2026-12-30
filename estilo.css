@@ -588,3 +588,11 @@ button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-heig
  .ot-plots .chart{height:320px}
 }
 @media print{.ot-summary th,.ot-summary td{font-size:7pt;padding:3px}.ot-summary :is(th,td):first-child{white-space:normal}}
+@media screen and (min-width:1051px){
+ .op-pair.yard-periods{grid-template-columns:minmax(0,28fr) minmax(0,72fr);align-items:stretch}
+ .yard-periods>.panel{display:flex;flex-direction:column}
+ .yard-periods .plot-scroll{margin-top:auto}
+}
+.yard-mean td:first-child{white-space:nowrap}
+.yard-mean td{font-variant-numeric:tabular-nums}
+@media print{.yard-mean td:first-child{white-space:normal}}
