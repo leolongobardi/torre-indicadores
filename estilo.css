@@ -566,9 +566,25 @@ button.av-span{appearance:none;display:flex;flex-direction:column;gap:0;min-heig
 .ot-grid thead th{position:sticky;top:0;z-index:2;background:#e9f2ed}
 .ot-grid td:nth-child(n+6):nth-child(-n+11){text-align:right}
 @media(min-width:1051px){.op-pair.ot-plots{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
-.ot-plots .chart{height:292px}
-.ot-bands{font-size:12px;font-variant-numeric:tabular-nums;display:grid;gap:5px}
-.ot-bands>div{display:grid;grid-template-columns:58px minmax(0,1fr) 100px;align-items:center;gap:8px;line-height:18px}
+.ot-plots .chart{height:370px}
+.ot-plots .phead{flex-wrap:wrap}
+.ot-plots .phead>div{flex:1 1 245px}
+.ot-axis{display:grid;gap:5px;color:var(--muted);font-size:12px;font-weight:600}
+.ot-axis input{width:115px;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font:inherit;font-size:15px}
+.ot-overflow{font-weight:600}
+.ot-bands{font-size:13px;font-variant-numeric:tabular-nums;display:grid;gap:8px}
+.ot-bands>div{display:grid;grid-template-columns:57px minmax(0,1fr) 98px 82px;align-items:center;gap:7px;line-height:20px}
+.ot-bands .ot-head{color:var(--muted);font-size:12px}
 .ot-bands span:nth-child(2){background:#edf2f5;border-radius:4px}
-.ot-bands i{display:block;height:11px;background:#20566c;border-radius:4px;print-color-adjust:exact}
+.ot-bands i{display:block;height:13px;background:#20566c;border-radius:4px;print-color-adjust:exact}
 .ot-bands b{text-align:right}
+.ot-bands b:last-child{color:#16624e;border-left:1px solid var(--line)}
+.ot-summary{font-size:12px;font-variant-numeric:tabular-nums}
+.ot-summary th,.ot-summary td{padding:9px 7px;text-align:right;white-space:normal}
+.ot-summary :is(th,td):first-child{text-align:left;white-space:nowrap}
+@media(max-width:520px){
+ .ot-bands,.ot-bands .ot-head{font-size:11px}
+ .ot-bands>div{grid-template-columns:46px minmax(0,1fr) 80px 66px;gap:4px}
+ .ot-plots .chart{height:320px}
+}
+@media print{.ot-summary th,.ot-summary td{font-size:7pt;padding:3px}.ot-summary :is(th,td):first-child{white-space:normal}}
