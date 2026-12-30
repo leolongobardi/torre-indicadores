@@ -514,6 +514,25 @@ test('Carregamento Diário consolida a chegada por grua e preserva retornos do c
  }
 });
 
+test('Top 5 por grua usa o bloco mais frequente das viagens mesmo com troca de grua',()=>{
+ const blocks=['A','B','C','D',' a ',null];
+ const rows=blocks.map((block,i)=>{
+  const row=Array(37).fill(null);
+  Object.assign(row,{0:'2026-12-02',1:'V'+i,2:'M'+i,3:'2026-12-02T09:00:00',4:'OUTRA',5:'ABC01',6:'ABC01',
+   7:block,8:'Região Leste',17:'2026-12-02T'+(10+i)+':00:00',19:80,36:'CF0008'});
+  return row;
+ });
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',"window.block=offenderBlock;const loadOptions=");
+ vm.runInNewContext(src+';startDashboard()',c);
+ const chart=c.document.main.innerHTML.split('Top 5 ofensores por grua')[1].split('Top 5 ofensores por mesorregião')[0];
+ assert.ok(chart.includes('CF0008</strong><small> · Bloco A (predominante)'));
+ const label=(...values)=>c.window.block(values.map(b=>({4:b})));
+ assert.equal(label('B','A'),'Blocos A, B (empate)');
+ assert.equal(label('Sem bloco','B',null),'Bloco B');
+ assert.equal(label('—',null),'Bloco não informado');
+});
+
 test('Modelo de Data aplica o fim do pátio sem alterar a alocação e sem inferir integração',()=>{
  const make=(id,end)=>{
   const r=Array(37).fill(null);

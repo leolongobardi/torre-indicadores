@@ -959,14 +959,28 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true,loading)+fieldOffenders('Top 5 ofensores por mesorregião',mesos,false,loading)+'</div>'+
  (loading?stageInsights(valid)+highlightsT2(cranes):'')+panel('Gruas por tempo de campo','',ranking)+(loading?truckHeat([...valid,...carry],day)+loadingNote(model2):'')+'</div>';
 }
+// O Top 5 agrupa as viagens pela grua carregada. O bloco é o registrado na viagem.
+function offenderBlock(list){
+ const counts=new Map();
+ for(const row of list){
+  const block=String(row.raw?.[7]||row[4]||'').trim().toUpperCase();
+  if(!block||['SEM BLOCO','SEM INFORMAÇÃO','N/A','NULL','-','—'].includes(block))continue;
+  counts.set(block,(counts.get(block)||0)+1);
+ }
+ if(!counts.size)return 'Bloco não informado';
+ const max=Math.max(...counts.values());
+ const leaders=[...counts.keys()].filter(b=>counts.get(b)===max).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ if(leaders.length>1)return 'Blocos '+leaders.join(', ')+' (empate)';
+ return 'Bloco '+leaders[0]+(counts.size>1?' (predominante)':'');
+}
 function fieldOffenders(title,ranking,showBlocks=false,excess=false){
  const top=ranking.filter(r=>r.loss>0).slice(0,5);
  const max=Math.max(1,...top.map(r=>r.avg));
- return panel(title,excess?'Ordem por horas acima da meta, sem descontar viagens mais rápidas. Barras em minutos médios.':'',top.length?
-  (baseAudit?baseFigure(['Grupo','Registros','Tempo médio min','Horas perdidas'],top.map(r=>[r.name,r.list.length,r.avg,r.loss])):'')+
+ return panel(title,(excess?'Ordem por horas acima da meta, sem descontar viagens mais rápidas. Barras em minutos médios.':'')+
+  (showBlocks?' Bloco mais frequente nas viagens da grua carregada.':''),top.length?
+  (baseAudit?baseFigure(['Grupo','Registros','Tempo médio min','Horas perdidas',...(showBlocks?['Bloco da viagem']:[])],top.map(r=>[r.name,r.list.length,r.avg,r.loss,...(showBlocks?[offenderBlock(r.list)]:[])])):'')+
   '<div class="field-offenders">'+top.map(r=>{
-   const blocks=showBlocks?confirmedBlocks(r.list):[];
-   const details=blocks.length?' · '+(blocks.length===1?'Bloco ':'Blocos ')+blocks.map(text).join(', '):'';
+   const details=showBlocks?' · '+text(offenderBlock(r.list)):'';
    return `<div><strong>${text(r.name)}</strong><small>${details} · ${f(r.loss)} h perdidas${showBlocks||excess?' · '+f(r.list.length,0)+(r.list.length===1?' viagem':' viagens'):''}</small>
   <div class="field-offender-bar"><i style="width:${100*r.avg/max}%"></i><b>${min(r.avg)}</b></div></div>`;}).join('')+'</div>':
   note(excess?'Nenhuma viagem acima da meta no recorte.':'Nenhum saldo positivo de horas perdidas no recorte.'));
