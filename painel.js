@@ -979,12 +979,12 @@ function fieldDay(rows,day=state.campoDia,context=[state.modal,state.meso,state.
  const colors=new Map(codes.map((code,i)=>[code,`hsl(${Math.round(i*137.508)%360} 65% 36%)` ]));
  for(const c of cranes)c.parts=split(c.list);
  const ranking='<div class="tablewrap"><table class="crane-times"><thead><tr>'+[loading?'Grua Carregada':'Grua','Registros','Horas perdidas','Tempo total','Fila crítica','Fila de carga','Carregamento','Amarração'].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+cranes.map(c=>`<tr style="background:${shade(c.avg)}"><td>${text(c.name)}</td><td>${f(c.list.length,0)}</td><td>${hoursLost(c.loss)}</td><td>${min(c.avg)}</td>${c.parts.map(v=>'<td>'+min(v)+'</td>').join('')}</tr>`).join('')+'</tbody></table></div>';
- return '<div class="field-report'+(loading?' daily-load':'')+'"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,...(loading?[]:[['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)]]),['Tempo de campo (med)',loading&&valid.length?f(fieldMean(valid),2)+' min':min(fieldMean(valid))]])+
+ return '<div class="field-report'+(loading?' daily-load':'')+'"><p class="field-print-context">'+text([day.split('-').reverse().join('/'),...context].filter(Boolean).join(' · '))+'</p>'+highlight+kpis([...audit,...(loading?[]:[['Nº de registros',f(rows.length,0)],['Nº registros &gt; meta',f(valid.filter(r=>r[11]>goal).length,0),'Meta de '+min(goal)],['Nº registros &gt; 90m',f(valid.filter(r=>r[11]>90).length,0)]]),['Tempo de campo (med)',loading&&valid.length?f(fieldMean(valid),2)+' min':min(fieldMean(valid)),loading?tieNote(valid):'']])+
  panel('Tempo de campo por hora de chegada','Minutos médios por viagem. O rótulo no topo mostra o tempo total de campo.','<div class="plot-scroll"><div style="min-width:920px">'+hourlyPlot(hourly)+'</div></div>')+
  panel('Chegadas por hora e grua',loading?'Clique na grua para ver as horas por status e a agenda. %H Trab. = horas em Trabalhando ÷ horas registradas. O fundo mostra as chegadas. A borda indica a situação predominante na hora, considerando apontamentos com pelo menos 15 min dentro dela.':'',statusKey+heat)+
  '<div class="field-pair">'+
  panel('Dispersão · hora × tempo de campo','',legend(codes.map(code=>[colors.get(code),text(code)]))+chart('Hora de chegada e minutos de campo',el=>plot(el,Math.max(1,...dots.map(r=>r[11]))*1.06,[0,6,12,18,24].map(h=>[h/24,h+'h']),(c,X,Y)=>{c.globalAlpha=.65;for(const r of dots){c.fillStyle=colors.get(family(r));c.beginPath();c.arc(X((hh(r)+Number(r[18].slice(14,16))/60)/24),Y(r[11]),2.5,0,7);c.fill();}})))+
- panel('Composição do tempo do dia',loading?valid.filter(r=>r.filled).length+' amarrações preenchidas pela média do dia. T2 antes do preenchimento · '+f(mean(series(valid,'observed')),2)+' min.':'',bars(['Fila crít.','Fila carga','Carga','Amarração'],split(valid),navy,null,true))+'</div>'+
+ panel('Composição do tempo do dia',loading?'T2 antes do preenchimento · '+f(mean(series(valid,'observed')),2)+' min.':'',bars(['Fila crít.','Fila carga','Carga','Amarração'],split(valid),navy,null,true))+'</div>'+
  '<div class="field-pair">'+fieldOffenders('Top 5 ofensores por grua',cranes,true,loading)+fieldOffenders('Top 5 ofensores por mesorregião',mesos,false,loading)+'</div>'+
  (loading?stageInsights(valid)+highlightsT2(cranes):'')+panel('Gruas por tempo de campo','',ranking)+(loading?truckHeat([...valid,...carry],day)+loadingNote(model2):'')+'</div>';
 }
@@ -2486,17 +2486,40 @@ function operationHead(route){
  return heading(route==='carga'?'Carregamento':'Descarga',active==='outlier'?'Outlier · auditoria acumulada de '+(route==='carga'?'T2':'T4'):active?'Acumulado · visão executiva':'Diário · tempos e chegadas por hora','').replace('</header>',nav+'</header>');
 }
 // Apenas Carregamento. A seleção de viagens e os horários originais permanecem intactos.
+// A referência pertence ao dia do painel, não à seleção de ID, grua, tipo ou modal.
+// Reutiliza os critérios de integração e de chegada única do T2, sem alterar a base.
+function dailyTieMeans(entries){
+ const days=new Set(entries.filter(x=>x.raw[25]==null).map(x=>x.raw[0]));
+ const means=new Map();
+ if(!days.size)return means;
+ const eligible=datedTempo().filter(r=>days.has(r[0]));
+ for(const [day,rows] of group(eligible,r=>r[0])){
+  const events=TempoCiclo.expand(rows,rules,mapping,{trim:'on',critical:'off'});
+  const review=fieldReview(events);
+  const ties=events.filter(r=>r[4]===2&&r[5]==='Amarração de carga'&&Number.isFinite(r[8])&&!review.get(r[1]).reason);
+  if(ties.length)means.set(day,mean(series(ties,8)));
+ }
+ return means;
+}
 function loadingAdjustments(entries){
+ const means=dailyTieMeans(entries);
  const result=new Map();
- for(const dayRows of group(entries,x=>x.raw[0]).values()){
-  const reference=mean(dayRows.map(x=>x.tie).filter(Number.isFinite));
-  for(const x of dayRows){
-   const filled=x.raw[25]==null&&reference!=null;
-   const tie=filled?reference:x.tie;
-   result.set(x.raw[1],{tie,filled,reference,time:x.time+(filled?reference:0)});
-  }
+ for(const x of entries){
+  const reference=means.get(x.raw[0]);
+  const filled=x.raw[25]==null&&reference!=null;
+  const tie=filled?reference:x.tie;
+  result.set(x.raw[1],{tie,filled,reference,time:x.time+(filled?reference:0)});
  }
  return result;
+}
+function tieNote(rows){
+ const estimated=rows.filter(r=>r.filled);
+ const missing=rows.filter(r=>r.raw[25]==null&&!r.filled).length;
+ const parts=[];
+ if(estimated.length===1)parts.push('Amarração estimada em '+f(estimated[0].tie,2)+' min pela média do dia (1 viagem).');
+ else if(estimated.length)parts.push(f(estimated.length,0)+' viagens com amarração estimada pela média do dia.');
+ if(missing)parts.push('Sem média válida do dia para estimar a amarração em '+f(missing,0)+(missing===1?' viagem.':' viagens.'));
+ return parts.join(' ');
 }
 function loadingMetrics(rows,opt){
  return loadingAdjustments(rows.map(x=>{
@@ -2505,7 +2528,7 @@ function loadingMetrics(rows,opt){
   return {raw:x.raw,time:x.time,tie:Number.isFinite(value)&&!excluded?value:null};
  }));
 }
-const fillNote='Filas sem registro valem zero. Amarração ausente recebe a média das amarrações válidas do dia no recorte, antes da divisão por hora ou grua. Sem referência no dia, ela permanece vazia. Valores excluídos pelos limites não são preenchidos.';
+const fillNote='Filas sem registro valem zero. Quando falta a amarração, o T2 usa uma estimativa pela média dos tempos válidos do dia inteiro, antes dos filtros de ID, grua, tipo e modal. A estimativa não é um tempo realizado e fica separada do registro original. Sem referência no dia, ela permanece vazia. Valores excluídos pelos limites não são preenchidos.';
 const outFilter={view:'only'};
 const outCaps=new Map();
 const axisLimit=stage=>outCaps.get(stage)??[120,120,60,60,180,180][stage];
@@ -2678,7 +2701,7 @@ function loadOutliers(header){
  if(!rows.length)return prefix+note(from>to?'A data inicial deve vir antes da final.':'Sem registros para esta seleção.');
  const comparable=rows.filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.total));
  const axisKey=stage??4;
- const cols=single?['Dia','Início','Grua','Prefixo','Bloco',name+' (min)','Situação','ID Klaze','ID Maxtrack']:['Dia','Chegada','Grua','Prefixo','Bloco',...fieldNames,'T2 bruto','T2 considerado','Amarração preenchida','Etapas fora do limite','Situação','ID Klaze','ID Maxtrack'];
+ const cols=single?['Dia','Início','Grua','Prefixo','Bloco',name+' (min)','Situação','ID Klaze','ID Maxtrack']:['Dia','Chegada','Grua','Prefixo','Bloco',...fieldNames,'T2 bruto','T2 considerado','Amarração estimada (min)','Etapas fora do limite','Situação','ID Klaze','ID Maxtrack'];
  const line=x=>single?[x.r[0],x.arrival?.slice(11,19),x.unit,x.r[6]||x.r[5],x.r[7],x.total,x.reasons.join(' · ')||'Dentro dos limites',x.r[1],x.r[2]]:[x.r[0],x.arrival?.slice(11,19),x.unit,x.r[6]||x.r[5],x.r[7],...x.raw,x.total,x.time,x.filled,x.reasons.join(' · '),x.reason||'Válida',x.r[1],x.r[2]];
  baseParams({De:from,Até:to,Exibir:views.find(v=>v[0]===q.view)[1],Grua:q.unit||'Todas',...(single?{}:{'Fila crítica':opt.critical}),Tipo:opt.type,Modal:opt.modal,Etapa:single?name:'Tudo','Limite visual (min)':axisLimit(axisKey)});
  if(baseAudit)baseSheet('Auditoria '+name,cols,rows.map(line));
@@ -2890,7 +2913,7 @@ function accumulated(route,events,header){
  }
  baseParams({Modal:(loading?activeOptions().modal:q.modal)||'Todos','Período':from+' a '+to,'Média':method,'Meta (min)':target,[unit]:q.dimension||'Todos'});
  if(!loading&&baseAudit){exportRanges(rows.map(x=>x.raw));baseParams({'Incluir outliers T4':include,'Limites T4':rangeLabel(q.dimension)});}
- if(baseAudit)baseSheet('Viagens do acumulado',['Dia','ID Klaze',unit,'Origem','Hora de início','Minutos','Excesso min',...(loading?[...fieldNames,'T2 antes do preenchimento','Amarração original','Preenchida pela média']:[])],rows.map(r=>[r.day,r.id,r.unit,r.origin,r.hour,r.time,Math.max(0,r.time-target),...(loading?[...r.values,r.observed,r.raw[25],r.filled]:[])]));
+ if(baseAudit)baseSheet('Viagens do acumulado',['Dia','ID Klaze',unit,'Origem','Hora de início','Minutos','Excesso min',...(loading?[...fieldNames,'T2 antes do preenchimento','Amarração original','Amarração estimada pela média do dia']:[])],rows.map(r=>[r.day,r.id,r.unit,r.origin,r.hour,r.time,Math.max(0,r.time-target),...(loading?[...r.values,r.observed,r.raw[25],r.filled]:[])]));
  if(loading&&baseAudit){
   matrix(months,'Resultados mensais','Mês',dateLabel,true);
   matrix(places.slice().sort((a,b)=>b[1].loss-a[1].loss),'Desempenho por grua',unit,display,true);
@@ -2909,7 +2932,7 @@ function accumulated(route,events,header){
  const trends=pair(plotTime(months,'mensal'),plotTime(days,'diário'));
  const overview=loading?cards+trends:cards+trends.replace('class="op-pair"','class="op-pair yard-periods"')+yardPeriod(rows,from,to,q,include,yardSource);
  return header+controls+overview+
- note(method+(loading?' A composição segue a mesma média do T2.':' A meta, o P90 e as horas perdidas são avaliados por viagem.'))+
+ note(method+(loading?' A composição segue a mesma média do T2. '+tieNote(rows):' A meta, o P90 e as horas perdidas são avaliados por viagem.'))+
  (loading?
  pair(ranking(places,'Horas perdidas por '+unit.toLowerCase(),display),ranking(origins,'Horas perdidas por mesorregião',k=>k)):ranking(places,'Horas perdidas por destino',display))+
  pair(panel('Horas perdidas por dia','Excesso individual sobre a meta, em horas.',combo(days.map(([d])=>dateLabel(d)),delay.map(v=>[v]),days.map(([,s])=>s.n),['Horas perdidas'],null,false,false,false,true)),
@@ -3000,7 +3023,7 @@ function tempoOperationalDay(rows,route){
   const metrics=loadingAdjustments(chosen.map(r=>({raw:r.raw,time:r[11],tie:r[17]})));
   for(const r of chosen){
    const m=metrics.get(r[1]);
-   r.observed=r[11];r.filled=m.filled;r[11]=m.time;r[17]=m.tie;
+   r.observed=r[11];r.filled=m.filled;r.tie=m.tie;r[11]=m.time;r[17]=m.tie;
    if(r.raw[19]==null)r[14]=0;
    if(r.raw[16]==null||tempoOptions.critical==='off')r[15]=0;
   }
@@ -3027,7 +3050,7 @@ function tempoOperationalDay(rows,route){
    baseParams({'Média do painel (min)':mean(series(chosen,11)),'Conferência do T2':'Em Viagens consolidadas, selecione a coluna A e consulte Média no Excel.',
     'T2 individual':'Soma das parcelas válidas antes do preenchimento. '+fillNote,
     'Viagens válidas (N)':chosen.length,'Soma do T2 (min)':sum(chosen,11)});
-   baseSheet('Viagens consolidadas',['T2 para média do painel (min)','T2 individual (min)','ID viagem','ID Maxtrack','Dia','Chegada etapa 2','Grua Carregada','grua_programada_klaze','Grua Klabin','Prefixo','Fila crítica min','Fila min','Carregamento min','Fila + carga válida min','Amarração min','Modal','Mesorregião','Bloco','Talhão','Destino','Intervalos de carga','Amarração original min','Preenchida pela média','Fila crítica original','Fila original'],
+   baseSheet('Viagens consolidadas',['T2 para média do painel (min)','T2 individual (min)','ID viagem','ID Maxtrack','Dia','Chegada etapa 2','Grua Carregada','grua_programada_klaze','Grua Klabin','Prefixo','Fila crítica min','Fila min','Carregamento min','Fila + carga válida min','Amarração min','Modal','Mesorregião','Bloco','Talhão','Destino','Intervalos de carga','Amarração original min','Amarração estimada pela média do dia','Fila crítica original','Fila original'],
     chosen.map(r=>[r[11],r.observed,r[1],r.raw[2],day,r[18],r[5],r.raw[4],r.raw[36],r[7],r[15],r[14],r[16],r[14]!=null||r[16]!=null?(r[14]??0)+(r[16]??0):null,r[17],r[2],r[3],r[4],r.raw[9],r[22],r[21],r.raw[25],r.filled,r.raw[16],r.raw[19]]));
   }else baseSheet('Viagens consolidadas',columnsOf.cycleTrip,chosen);
   if(isLoad)baseSheet('Auditoria de IDs',['ID viagem','Grua Carregada','Integrado','Entrou no painel','Motivo exclusão'],
