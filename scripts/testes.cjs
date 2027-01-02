@@ -1611,3 +1611,35 @@ test('Descarga acumulada · mapas separam fim e início do T4 e respeitam os fil
  assert.equal(c.window.maps('','incluir').s['Entradas T4 por hora'].at(-1).at(-1),5);
  assert.equal(c.window.maps('OR01').s['Entradas T4 por hora'].at(-1).at(-1),1);
 });
+
+test('T2 · amarração estimada usa o dia inteiro mesmo com ID, grua, tipo ou modal',()=>{
+ const make=(id,grua,tie,day='2026-12-21')=>Object.assign(Array(44).fill(null),{
+  0:day,1:id,2:'m'+id,3:day+'T01:00:00',4:grua,5:'CM'+id,17:day+'T04:00:00',19:40,20:day+'T05:00:00',22:14,25:tie
+ });
+ const rows=[make('alvo','G1',null),make('a','G1',10),make('b','MA02',24),make('c','G1',50),make('d','G2',null,'2026-12-22')];
+ const c=context([{kind:'tempo',rows}]);c.location.hash='#tempo/carga';
+ const src=fs.readFileSync(path.join(root,'painel.js'),'utf8').replace('const loadOptions=',`window.tieCheck=(mode='',unit='',search='',type='',modal='')=>{
+  location.hash='#tempo/carga'+mode;dateModel='loading';mapping.set('MA02',['Pátio','Curta']);
+  Object.assign(loadOptions,{type,modal});
+  Object.assign(tempoDayFilters.carga,{day:'2026-12-21',dimension:unit,search});
+  accFilters.carga.dimension=unit;outFilter.unit=unit;outFilter.view='all';
+  baseAudit={sheets:[],params:[],figures:[]};const html=tempoReport();
+  return {html,s:Object.fromEntries(baseAudit.sheets.map(x=>[x.title,x.rows]))}
+ };const loadOptions=`);
+ vm.runInNewContext(src+';startDashboard()',c);
+ for(const filters of [[],['G1'],['','alvo'],['','','Campo'],['','','','Longa'],['G1','alvo','Campo','Longa']]){
+  const {html,s}=c.window.tieCheck('',...filters);
+  const r=s['Viagens consolidadas'].find(x=>x[2]==='alvo');
+  assert.deepEqual([r[0],r[1],r[14],r[21],r[22]],[71,54,17,null,true]);
+  assert.match(html,/Amarração estimada em 17,00 min/);
+ }
+ const acc=c.window.tieCheck('/acumulado','G1').s['Viagens do acumulado'];
+ const r=acc.find(x=>x[1]==='alvo');
+ assert.deepEqual([r[5],r[10],r[11],r[12],r[13]],[71,17,54,null,true]);
+ assert.equal(acc.find(x=>x[1]==='a')[5],64);
+ assert.equal(acc.find(x=>x[1]==='c')[13],false);
+ const d=c.window.tieCheck('/acumulado').s['Viagens do acumulado'].find(x=>x[1]==='d');
+ assert.deepEqual([d[5],d[10],d[13]],[54,null,false]);
+ const audit=c.window.tieCheck('/outlier','G1').s['Auditoria T2'].find(x=>x[14]==='alvo');
+ assert.deepEqual([audit[10],audit[11]],[71,17]);
+});
